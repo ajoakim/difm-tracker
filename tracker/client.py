@@ -8,6 +8,7 @@ No audio is fetched — only the now-playing metadata DI already shows publicly.
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timezone
 from typing import Any
 
 import httpx
@@ -56,7 +57,7 @@ class AudioAddict:
             if not cid:
                 continue
             out[cid] = {
-                "key": ch.get("key") or ch.get("director") or cid,
+                "key": ch.get("key") or ch.get("channel_director") or cid,
                 "name": ch.get("name") or ch.get("key") or cid,
             }
         return out
@@ -89,18 +90,74 @@ class AudioAddict:
 
 
 def extract_strings(item: dict) -> tuple[str, str, str]:
-    """Pull (raw, artist, title) out of a track object, whatever shape it is."""
-    artist = (item.get("artist") or "").strip()
-    title = (item.get("title") or "").strip()
+    """Pull (raw, artist, title) out of a track object, whatever shape it is.
 
-    if isinstance(item.get("track"), dict):
-        inner = item["track"]
-        artist = artist or (inner.get("artist") or "").strip()
-        title = title or (inner.get("title") or "").strip()
+    Field choice here is load-bearing, so it is worth spelling out. A live
+    record carries five strings that look interchangeable and are not:
 
-    raw = (
-        item.get("track")
-        if isinstance(item.get("track"), str)
-        else item.get("display_title") or item.get("name") or ""
-    )
-    return str(raw).strip(), artist, title
+        artist         "Cardinal"
+        display_artist "Estiva & Cardinal feat. Arielle Maren"
+        title          "Wait Forever"
+        display_title  "Wait Forever (Daniel Kandi's Bangin' Remix)"
+        track          "Estiva & Cardinal feat. Arielle Maren - Wait Forever (...)"
+
+    `artist`/`title` are AudioAddict's own normalisation: they drop the mix
+    descriptor, the `feat.`, and all but one collaborator. Feeding those to
+    the parser silently merges an original and its remix into one dedupe key
+    — exactly the distinction the key exists to preserve. So we prefer the
+    `display_*` pair, and treat `artist`/`title` as a last resort.
+
+    `track` is verifiably `display_artist + " - " + display_title`, so it is
+    the right fallback when the split fields are missing.
+    """
+    artist = (item.get("display_artist") or "").strip()
+    title = (item.get("display_title") or "").strip()
+
+    raw = item.get("track")
+    if isinstance(raw, dict):
+        # Never seen live, but an older shape nested the strings one level
+        # down. Cheap to keep handling.
+        artist = artist or (raw.get("display_artist") or raw.get("artist") or "").strip()
+        title = title or (raw.get("display_title") or raw.get("title") or "").strip()
+        raw = ""
+    raw = str(raw or "").strip()
+
+    if not (artist or title):
+        # Fall back to the lossy pair only when the display fields are absent.
+        artist = (item.get("artist") or "").strip()
+        title = (item.get("title") or "").strip()
+
+    if not raw:
+        raw = f"{artist} - {title}".strip(" -") if (artist or title) else ""
+
+    return raw, artist, title
+
+
+def track_started(item: dict) -> str | None:
+    """The moment this track began, as an ISO-8601 UTC string.
+
+    DI sends `started` as Unix epoch seconds. It stays byte-identical for as
+    long as the track is on air, which is what makes it usable as an
+    idempotency anchor: a track spanning several polls yields one play row,
+    not one per poll.
+
+    We convert to ISO here rather than storing the raw epoch, because
+    `seen_at` is also written from `db.now()` on the fallback path and a
+    column holding both "1785696073" and "2026-08-02T18:42:24+00:00" sorts
+    incoherently — which would quietly corrupt every date-range query.
+    """
+    for field in ("started", "started_at", "start_time"):
+        value = item.get(field)
+        if value is None or isinstance(value, bool):
+            continue
+        try:
+            epoch = int(value)
+        except (TypeError, ValueError):
+            continue
+        if epoch <= 0:
+            continue
+        return (
+            datetime.fromtimestamp(epoch, tz=timezone.utc)
+            .isoformat(timespec="seconds")
+        )
+    return None

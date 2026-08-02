@@ -8,7 +8,7 @@ import signal
 import time
 
 from . import db
-from .client import AudioAddict, extract_strings
+from .client import AudioAddict, extract_strings, track_started
 from .normalize import parse
 
 log = logging.getLogger(__name__)
@@ -48,8 +48,7 @@ def poll_once(api: AudioAddict, channels: dict[str, dict]) -> tuple[int, int]:
             # DI gives a start timestamp per track. Using it instead of wall
             # clock means a track spanning two polls is recorded once, not
             # twice — the UNIQUE constraint on plays does the rest.
-            started = item.get("started_at") or item.get("start_time")
-            seen_at = str(started) if started else db.now()
+            seen_at = track_started(item) or db.now()
 
             if db.record_play(conn, parsed, meta["key"], seen_at):
                 new_count += 1

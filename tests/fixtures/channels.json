@@ -1,0 +1,98 @@
+[
+  {
+    "id": 1,
+    "key": "trance",
+    "name": "Trance",
+    "network_id": 1,
+    "channel_director": "Entranced",
+    "public": false
+  },
+  {
+    "id": 2,
+    "key": "vocaltrance",
+    "name": "Vocal Trance",
+    "network_id": 1,
+    "channel_director": "db",
+    "public": false
+  },
+  {
+    "id": 3,
+    "key": "chillout",
+    "name": "Chillout",
+    "network_id": 1,
+    "channel_director": "Solarsoul",
+    "public": false
+  },
+  {
+    "id": 137,
+    "key": "deepnudisco",
+    "name": "Deep Nu-Disco",
+    "network_id": 1,
+    "channel_director": "DI Staff",
+    "public": false
+  },
+  {
+    "id": 175,
+    "key": "epictrance",
+    "name": "Epic Trance",
+    "network_id": 1,
+    "channel_director": "Vladimir Kuznetsov",
+    "public": false
+  },
+  {
+    "id": 198,
+    "key": "glitchhop",
+    "name": "Glitch Hop",
+    "network_id": 1,
+    "channel_director": "Rostislav O.",
+    "public": false
+  },
+  {
+    "id": 210,
+    "key": "edmfestival",
+    "name": "EDM Festival",
+    "network_id": 1,
+    "channel_director": "Anton Karpoff",
+    "public": false
+  },
+  {
+    "id": 213,
+    "key": "russianclubhits",
+    "name": "Club Hits (Slavic)",
+    "network_id": 1,
+    "channel_director": "Rostislav O.",
+    "public": false
+  },
+  {
+    "id": 215,
+    "key": "umfradio",
+    "name": "UMF Radio",
+    "network_id": 1,
+    "channel_director": "Ultra Music Festival",
+    "public": false
+  },
+  {
+    "id": 291,
+    "key": "drumstep",
+    "name": "Drumstep",
+    "network_id": 1,
+    "channel_director": "Rostislav O.",
+    "public": false
+  },
+  {
+    "id": 325,
+    "key": "bigbeat",
+    "name": "Big Beat",
+    "network_id": 1,
+    "channel_director": "Frank Smith",
+    "public": false
+  },
+  {
+    "id": 348,
+    "key": "dub",
+    "name": "Dub",
+    "network_id": 1,
+    "channel_director": "takito jockey",
+    "public": false
+  }
+]
