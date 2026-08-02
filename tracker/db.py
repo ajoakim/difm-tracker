@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS tracks (
     art_url      TEXT NOT NULL DEFAULT '',
     release      TEXT NOT NULL DEFAULT '',
     duration_s   INTEGER NOT NULL DEFAULT 0,
+    art_hash     TEXT NOT NULL DEFAULT '',
     first_seen   TEXT NOT NULL,
     last_seen    TEXT NOT NULL,
     play_count   INTEGER NOT NULL DEFAULT 0,
@@ -128,6 +129,7 @@ _MIGRATIONS = (
     ("tracks", "art_url", "TEXT NOT NULL DEFAULT ''"),
     ("tracks", "release", "TEXT NOT NULL DEFAULT ''"),
     ("tracks", "duration_s", "INTEGER NOT NULL DEFAULT 0"),
+    ("tracks", "art_hash", "TEXT NOT NULL DEFAULT ''"),
 )
 
 

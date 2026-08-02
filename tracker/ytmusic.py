@@ -34,6 +34,44 @@ _EXACT_S = 2
 _CLOSE_S = 6
 _LOOSE_S = 20
 
+# Cover art, measured against real matches: strong matches averaged a hash
+# distance of 4, weak ones 25. But a correct match can legitimately carry
+# different art — a single reissued on a compilation, or a YouTube video
+# thumbnail instead of the sleeve — and one weak text match turned out right
+# with a distance of 1. So agreement is rewarded and disagreement is never
+# punished; art rescues a bad string match, it never condemns a good one.
+_ART_SAME = 6
+_ART_NEAR = 12
+
+
+def art_hash(data: bytes) -> str:
+    """64-bit difference hash of an image, as hex. Empty when unreadable."""
+    try:
+        from PIL import Image
+    except ImportError:                                  # optional dependency
+        return ""
+    import io
+    try:
+        img = Image.open(io.BytesIO(data)).convert("L").resize((9, 8))
+    except Exception:                                    # noqa: BLE001
+        return ""
+    px = img.tobytes()          # row-major grayscale; getdata() is deprecated
+    bits = 0
+    for row in range(8):
+        for col in range(8):
+            bits = (bits << 1) | (px[row * 9 + col] < px[row * 9 + col + 1])
+    return f"{bits:016x}"
+
+
+def art_distance(a: str, b: str) -> int | None:
+    """Hamming distance between two art hashes, or None if either is absent."""
+    if not a or not b:
+        return None
+    try:
+        return bin(int(a, 16) ^ int(b, 16)).count("1")
+    except ValueError:
+        return None
+
 
 def search_url(query: str) -> str:
     from urllib.parse import quote_plus
@@ -109,6 +147,17 @@ def score(track: dict, cand: dict) -> tuple[float, list[str]]:
             total += 0.05
             reasons.append("album matches")
 
+    delta = art_distance(track.get("art_hash", ""), cand.get("art_hash", ""))
+    if delta is not None:
+        if delta <= _ART_SAME:
+            total += 0.16
+            reasons.append(f"cover art matches ({delta})")
+        elif delta <= _ART_NEAR:
+            total += 0.06
+            reasons.append(f"cover art close ({delta})")
+        else:
+            reasons.append(f"cover art differs ({delta})")
+
     return max(0.0, min(1.0, total)), reasons
 
 
@@ -125,20 +174,42 @@ def _normalise(raw: dict) -> dict:
     album = raw.get("album")
     if isinstance(album, dict):
         album = album.get("name")
+    thumbs = raw.get("thumbnails") or []
     return {
         "video_id": raw.get("videoId") or "",
         "title": raw.get("title") or "",
         "artist": ", ".join(a.get("name", "") for a in artists if a.get("name")),
         "album": album or "",
         "duration_s": _seconds(raw.get("duration_seconds") or raw.get("duration")),
+        "thumb": (thumbs[-1].get("url") if thumbs else "") or "",
     }
+
+
+def fetch_bytes(url: str, timeout: float = 12.0) -> bytes:
+    import httpx
+    r = httpx.get(url, timeout=timeout, follow_redirects=True,
+                  headers={"User-Agent": "difm-tracker/0.1 (personal listening log)"})
+    r.raise_for_status()
+    return r.content
 
 
 class Resolver:
     """Wraps ytmusicapi so the network client can be swapped in tests."""
 
-    def __init__(self, client=None):
+    def __init__(self, client=None, fetch=None):
         self._client = client
+        # Injected so tests never reach the network, and so an art failure
+        # is a missing signal rather than a failed match.
+        self._fetch = fetch or fetch_bytes
+
+    def _hash_url(self, url: str) -> str:
+        if not url:
+            return ""
+        try:
+            return art_hash(self._fetch(url))
+        except Exception as exc:                          # noqa: BLE001
+            log.debug("art fetch failed", extra={"url": url, "error": str(exc)})
+            return ""
 
     def _yt(self):
         if self._client is None:
@@ -153,7 +224,7 @@ class Resolver:
         out = [_normalise(r) for r in raw if r.get("videoId")]
         return out[:limit]
 
-    def resolve(self, track: dict, limit: int = 5) -> dict:
+    def resolve(self, track: dict, limit: int = 5, compare_art: bool = True) -> dict:
         """Best candidate for `track`, with the alternatives kept.
 
         A failed lookup is not an error the caller has to handle — it comes
@@ -173,6 +244,11 @@ class Resolver:
                     "reasons": ["lookup failed — search manually"],
                     "url": search_url(query), "search_url": search_url(query),
                     "candidates": []}
+
+        # Only the leading few are worth an image fetch; the tail never wins.
+        if compare_art and track.get("art_hash"):
+            for c in cands[:3]:
+                c["art_hash"] = self._hash_url(c.get("thumb", ""))
 
         scored = []
         for c in cands:

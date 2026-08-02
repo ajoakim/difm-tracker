@@ -246,11 +246,25 @@ class Pin(BaseModel):
 def _track_for_match(conn, key: str) -> dict:
     row = conn.execute(
         """SELECT track_key, artist, title, mix, release, duration_s,
-                  search_query FROM tracks WHERE track_key = ?""", (key,)
+                  search_query, art_url, art_hash
+             FROM tracks WHERE track_key = ?""", (key,)
     ).fetchone()
     if not row:
         raise HTTPException(404, "No track with that key")
-    return dict(row)
+    track = dict(row)
+
+    # Hash the sleeve once, on the first lookup that needs it. Doing it in
+    # the poller would mean an image fetch for every one of the hundreds of
+    # tracks a day, almost all of which are never resolved.
+    if track["art_url"] and not track["art_hash"]:
+        try:
+            track["art_hash"] = ytmusic.art_hash(ytmusic.fetch_bytes(track["art_url"]))
+        except Exception:                                  # noqa: BLE001
+            track["art_hash"] = ""
+        if track["art_hash"]:
+            conn.execute("UPDATE tracks SET art_hash = ? WHERE track_key = ?",
+                         (track["art_hash"], key))
+    return track
 
 
 @app.post("/api/tracks/{key:path}/match")
@@ -450,8 +464,15 @@ def set_hidden(key: str, flag: Flag):
     return _set_flag(key, "hidden", flag.value)
 
 
-def _export_rows(starred_only: bool):
-    clause = "WHERE t.hidden = 0" + (" AND t.starred = 1" if starred_only else "")
+def _export_rows(starred_only: bool, matched_only: bool = False,
+                 unowned_only: bool = False):
+    clause = "WHERE t.hidden = 0"
+    if starred_only:
+        clause += " AND t.starred = 1"
+    if unowned_only:
+        clause += " AND t.owned = 0"
+    if matched_only:
+        clause += " AND m.video_id IS NOT NULL AND m.video_id <> ''"
     with db.connect(DB_PATH) as conn:
         return conn.execute(
             f"""SELECT t.artist, t.title, t.mix, t.featuring, t.label, t.release,
@@ -485,13 +506,20 @@ def export_m3u(starred: bool = False):
 
 
 @app.get("/api/export.csv", response_class=PlainTextResponse)
-def export_csv(starred: bool = False):
+def export_csv(starred: bool = False, matched: bool = False,
+               unowned: bool = False):
+    """The log as a sheet.
+
+    `matched=true` drops rows with no resolved link, which is what you want
+    when the point of the export is the links; `unowned=true` narrows it to
+    a shopping list.
+    """
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow(["artist", "title", "mix", "featuring", "label", "release",
                      "plays", "first_seen", "last_seen", "starred", "owned",
                      "yt_music_url", "match_verdict", "match_confidence"])
-    for r in _export_rows(starred):
+    for r in _export_rows(starred, matched, unowned):
         writer.writerow([
             r["artist"], r["title"], r["mix"], r["featuring"], r["label"],
             r["release"], r["play_count"], r["first_seen"], r["last_seen"],

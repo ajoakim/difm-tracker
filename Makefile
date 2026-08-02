@@ -1,7 +1,7 @@
 PY ?= .venv/bin/python
 DIFM_DB ?= data/tracker.db
 
-.PHONY: help venv test poll serve backup rollup up down logs health clean
+.PHONY: help venv test poll serve backup resolve rollup up down logs health clean
 
 help:
 	@grep -E '^[a-z-]+:.*?## .*$$' $(MAKEFILE_LIST) \
@@ -23,6 +23,10 @@ serve: ## Run the web app on :8080
 
 backup: ## Snapshot the database via SQLite's online backup API
 	DIFM_DB=$(DIFM_DB) $(PY) -m tracker.backup
+
+resolve: ## Match tracks to YouTube Music in bulk (LIMIT=200, STARRED=1)
+	DIFM_DB=$(DIFM_DB) $(PY) -m tracker.resolve \
+	  --limit $${LIMIT:-200} $${STARRED:+--starred}
 
 rollup: ## Fold play rows older than DIFM_RETAIN_DAYS into daily buckets
 	DIFM_DB=$(DIFM_DB) $(PY) -m tracker.retention

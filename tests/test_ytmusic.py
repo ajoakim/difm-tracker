@@ -331,3 +331,102 @@ def test_export_includes_the_album(client, monkeypatch):
     _install(monkeypatch, FakeYT([]))
     head = client.get("/api/export.csv").text.splitlines()[0]
     assert "release" in head
+
+
+# --------------------------------------------------------------------------
+# Cover art as a confidence signal
+# --------------------------------------------------------------------------
+
+def _png(shade: int) -> bytes:
+    """A tiny solid-colour PNG, so hashing has something real to chew on."""
+    from PIL import Image
+    import io
+    buf = io.BytesIO()
+    Image.new("L", (16, 16), shade).save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def _gradient(flip: bool = False) -> bytes:
+    from PIL import Image
+    import io
+    img = Image.new("L", (16, 16))
+    for x in range(16):
+        for y in range(16):
+            img.putpixel((x, y), (255 - x * 16) if flip else x * 16)
+    buf = io.BytesIO(); img.save(buf, format="PNG")
+    return buf.getvalue()
+
+
+def test_identical_art_has_zero_distance():
+    h = ytmusic.art_hash(_gradient())
+    assert h and ytmusic.art_distance(h, h) == 0
+
+
+def test_different_art_is_far_apart():
+    a, b = ytmusic.art_hash(_gradient()), ytmusic.art_hash(_gradient(flip=True))
+    assert ytmusic.art_distance(a, b) > 12
+
+
+def test_unreadable_art_yields_no_hash_rather_than_an_error():
+    assert ytmusic.art_hash(b"definitely not an image") == ""
+    assert ytmusic.art_distance("", "abc") is None
+    assert ytmusic.art_distance("zz", "abc") is None
+
+
+def test_matching_art_lifts_a_weak_text_match():
+    """Measured on real data: one 38% text match had a cover distance of 1
+    and was correct. Art has to be able to rescue that."""
+    h = ytmusic.art_hash(_gradient())
+    track = {**TRACK, "art_hash": h}
+    cand = ytmusic._normalise(yt_song("Something Else", ["Other Artist"], 999))
+    without, _ = ytmusic.score(track, cand)
+    with_art, reasons = ytmusic.score(track, {**cand, "art_hash": h})
+    assert with_art > without
+    assert any("cover art matches" in r for r in reasons)
+
+
+def test_differing_art_never_lowers_the_score():
+    """A correct match can carry different art — a single reissued on a
+    compilation, or a video thumbnail instead of a sleeve."""
+    a, b = ytmusic.art_hash(_gradient()), ytmusic.art_hash(_gradient(flip=True))
+    cand = ytmusic._normalise(yt_song("Believe Me (Hot Sand Remix)",
+                                      ["Loui & Scibi"], 346))
+    plain, _ = ytmusic.score(TRACK, cand)
+    clashing, reasons = ytmusic.score({**TRACK, "art_hash": a},
+                                      {**cand, "art_hash": b})
+    assert clashing >= plain, "art disagreement must not be a penalty"
+    assert any("cover art differs" in r for r in reasons)
+
+
+def test_art_is_only_fetched_for_the_leading_candidates():
+    """Image fetches cost time; the tail of the list never wins anyway."""
+    calls = []
+    def fake_fetch(url, timeout=12.0):
+        calls.append(url)
+        return _gradient()
+    many = [yt_song(f"T{i}", ["A"], 300, vid=f"v{i}") for i in range(5)]
+    for i, m in enumerate(many):
+        m["thumbnails"] = [{"url": f"http://img/{i}.png", "width": 120}]
+    r = ytmusic.Resolver(FakeYT(many), fetch=fake_fetch)
+    r.resolve({**TRACK, "art_hash": ytmusic.art_hash(_gradient())})
+    assert len(calls) == 3
+
+
+def test_a_failed_art_fetch_does_not_break_the_match():
+    def boom(url, timeout=12.0):
+        raise OSError("network gone")
+    song = yt_song("Believe Me (Hot Sand Remix)", ["Loui & Scibi"], 346, vid="ok")
+    song["thumbnails"] = [{"url": "http://img/x.png", "width": 120}]
+    out = ytmusic.Resolver(FakeYT([song]), fetch=boom).resolve(
+        {**TRACK, "art_hash": "ffff0000ffff0000"})
+    assert out["video_id"] == "ok" and out["verdict"] in {"strong", "likely"}
+
+
+def test_art_comparison_can_be_switched_off():
+    calls = []
+    song = yt_song("Believe Me (Hot Sand Remix)", ["Loui & Scibi"], 346, vid="ok")
+    song["thumbnails"] = [{"url": "http://img/x.png", "width": 120}]
+    r = ytmusic.Resolver(FakeYT([song]),
+                         fetch=lambda u, timeout=12.0: calls.append(u) or _gradient())
+    r.resolve({**TRACK, "art_hash": "ff"}, compare_art=False)
+    assert calls == []
