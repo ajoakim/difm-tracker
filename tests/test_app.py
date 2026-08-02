@@ -277,6 +277,20 @@ def test_track_flags_round_trip(client, tmp_path):
     assert client.get("/api/tracks").json()["items"][0]["starred"] is True
 
 
+def test_tracks_report_their_hidden_state(client, tmp_path):
+    """The UI cannot render the hide toggle correctly without it."""
+    _seed(str(tmp_path / "api.db"), n=2)
+    key = client.get("/api/tracks").json()["items"][0]["key"]
+    client.post(f"/api/tracks/{key}/hidden", json={"value": True})
+
+    body = client.get("/api/tracks", params={"include_hidden": True}).json()
+    by_key = {i["key"]: i for i in body["items"]}
+    assert by_key[key]["hidden"] is True
+    assert all(i["hidden"] is False for k, i in by_key.items() if k != key)
+
+    assert key not in {i["key"] for i in client.get("/api/tracks").json()["items"]}
+
+
 def test_unknown_track_flag_is_404(client):
     r = client.post("/api/tracks/nope|nope|/starred", json={"value": True})
     assert r.status_code == 404

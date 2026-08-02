@@ -210,6 +210,7 @@ def tracks(
             "last_seen": r["last_seen"],
             "starred": bool(r["starred"]),
             "owned": bool(r["owned"]),
+            "hidden": bool(r["hidden"]),
             "channels": [{"key": c, "hue": hues.get(c, 0)} for c in chans if c],
         })
     return {
