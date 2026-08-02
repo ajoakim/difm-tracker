@@ -287,3 +287,47 @@ def test_the_candidate_list_is_capped(client, monkeypatch):
                         lambda self, q, filter=None, limit=5: many)  # ignore limit
     out = ytmusic.Resolver(yt).resolve(TRACK, limit=5)
     assert len(out["candidates"]) == 4      # 5 returned, best promoted
+
+
+# --------------------------------------------------------------------------
+# Exports
+# --------------------------------------------------------------------------
+
+def test_csv_export_carries_the_resolved_link(client, monkeypatch):
+    """The export is the want-list you take elsewhere; without the link it
+    is half the answer."""
+    _install(monkeypatch, FakeYT([
+        yt_song("Believe Me (Hot Sand Remix)", ["Loui & Scibi"], 346,
+                "Believe Me (Remixes)", vid="right")]))
+    key = _key(client)
+
+    head, row = client.get("/api/export.csv").text.splitlines()[:2]
+    assert "yt_music_url" in head and "match_verdict" in head
+    assert row.endswith(",,")          # unresolved: empty link columns
+
+    client.post(f"/api/tracks/{key}/match")
+    row = client.get("/api/export.csv").text.splitlines()[1]
+    assert "https://music.youtube.com/watch?v=right" in row
+    assert "strong" in row
+
+
+def test_m3u_keeps_the_link_as_a_comment(client, monkeypatch):
+    """Making it the entry would turn a want-list into a playable playlist,
+    which is the deferred step."""
+    _install(monkeypatch, FakeYT([
+        yt_song("Believe Me (Hot Sand Remix)", ["Loui & Scibi"], 346, vid="right")]))
+    key = _key(client)
+    client.post(f"/api/tracks/{key}/match")
+
+    body = client.get("/api/export.m3u").text
+    assert "# https://music.youtube.com/watch?v=right  (strong)" in body
+    for line in body.splitlines():
+        if line.startswith("#"):
+            continue
+        assert "music.youtube.com" not in line, "link must not be a playable entry"
+
+
+def test_export_includes_the_album(client, monkeypatch):
+    _install(monkeypatch, FakeYT([]))
+    head = client.get("/api/export.csv").text.splitlines()[0]
+    assert "release" in head

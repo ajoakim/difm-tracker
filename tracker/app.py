@@ -451,18 +451,27 @@ def set_hidden(key: str, flag: Flag):
 
 
 def _export_rows(starred_only: bool):
-    clause = "WHERE hidden = 0" + (" AND starred = 1" if starred_only else "")
+    clause = "WHERE t.hidden = 0" + (" AND t.starred = 1" if starred_only else "")
     with db.connect(DB_PATH) as conn:
         return conn.execute(
-            f"""SELECT artist, title, mix, featuring, label, play_count,
-                       first_seen, last_seen, starred, owned
-                  FROM tracks {clause} ORDER BY first_seen DESC"""
+            f"""SELECT t.artist, t.title, t.mix, t.featuring, t.label, t.release,
+                       t.play_count, t.first_seen, t.last_seen, t.starred,
+                       t.owned, m.video_id, m.verdict, m.confidence
+                  FROM tracks t
+                  LEFT JOIN matches m ON m.track_key = t.track_key
+                  {clause} ORDER BY t.first_seen DESC"""
         ).fetchall()
 
 
 @app.get("/api/export.m3u", response_class=PlainTextResponse)
 def export_m3u(starred: bool = False):
-    """Titles-only playlist. Points at no files — it's a want-list."""
+    """Titles-only playlist. Points at no files — it's a want-list.
+
+    A resolved YouTube Music link rides along as a comment rather than as
+    the entry itself. Making it the entry would turn this file into a
+    playable playlist, which is the playlist-generation step the project
+    has deliberately deferred.
+    """
     lines = ["#EXTM3U"]
     for r in _export_rows(starred):
         name = f"{r['artist']} - {r['title']}"
@@ -470,6 +479,8 @@ def export_m3u(starred: bool = False):
             name += f" ({r['mix']})"
         lines.append(f"#EXTINF:-1,{name}")
         lines.append(f"# {name}")
+        if r["video_id"]:
+            lines.append(f"# {ytmusic.WATCH}{r['video_id']}  ({r['verdict']})")
     return "\n".join(lines) + "\n"
 
 
@@ -477,10 +488,17 @@ def export_m3u(starred: bool = False):
 def export_csv(starred: bool = False):
     buf = io.StringIO()
     writer = csv.writer(buf)
-    writer.writerow(["artist", "title", "mix", "featuring", "label",
-                     "plays", "first_seen", "last_seen", "starred", "owned"])
+    writer.writerow(["artist", "title", "mix", "featuring", "label", "release",
+                     "plays", "first_seen", "last_seen", "starred", "owned",
+                     "yt_music_url", "match_verdict", "match_confidence"])
     for r in _export_rows(starred):
-        writer.writerow([r[k] for k in r.keys()])
+        writer.writerow([
+            r["artist"], r["title"], r["mix"], r["featuring"], r["label"],
+            r["release"], r["play_count"], r["first_seen"], r["last_seen"],
+            r["starred"], r["owned"],
+            ytmusic.WATCH + r["video_id"] if r["video_id"] else "",
+            r["verdict"] or "", r["confidence"] if r["confidence"] is not None else "",
+        ])
     return buf.getvalue()
 
 
