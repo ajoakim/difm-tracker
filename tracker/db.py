@@ -22,6 +22,8 @@ CREATE TABLE IF NOT EXISTS tracks (
     featuring    TEXT NOT NULL DEFAULT '',
     label        TEXT NOT NULL DEFAULT '',
     search_query TEXT NOT NULL DEFAULT '',
+    art_url      TEXT NOT NULL DEFAULT '',
+    release      TEXT NOT NULL DEFAULT '',
     first_seen   TEXT NOT NULL,
     last_seen    TEXT NOT NULL,
     play_count   INTEGER NOT NULL DEFAULT 0,
@@ -101,9 +103,22 @@ def connect(path: str | Path):
         conn.close()
 
 
+# Columns added after the first release. CREATE TABLE IF NOT EXISTS is a
+# no-op on an existing database, so new columns need an explicit migration
+# or a live log would keep the old shape forever.
+_MIGRATIONS = (
+    ("tracks", "art_url", "TEXT NOT NULL DEFAULT ''"),
+    ("tracks", "release", "TEXT NOT NULL DEFAULT ''"),
+)
+
+
 def init(path: str | Path) -> None:
     with connect(path) as conn:
         conn.executescript(SCHEMA)
+        for table, column, decl in _MIGRATIONS:
+            have = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+            if column not in have:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
 
 
 def upsert_channel(conn, key: str, name: str) -> None:
@@ -114,11 +129,13 @@ def upsert_channel(conn, key: str, name: str) -> None:
     )
 
 
-def record_play(conn, parsed, channel_key: str, seen_at: str | None = None) -> bool:
+def record_play(conn, parsed, channel_key: str, seen_at: str | None = None,
+                art_url: str = "", release: str = "") -> bool:
     """Insert a play. Returns True when this is a track we've never seen."""
     seen_at = seen_at or now()
     row = conn.execute(
-        "SELECT track_key FROM tracks WHERE track_key = ?", (parsed.key,)
+        "SELECT track_key, art_url, release FROM tracks WHERE track_key = ?",
+        (parsed.key,),
     ).fetchone()
     is_new = row is None
 
@@ -126,12 +143,21 @@ def record_play(conn, parsed, channel_key: str, seen_at: str | None = None) -> b
         conn.execute(
             """INSERT INTO tracks
                (track_key, artist, title, mix, featuring, label, search_query,
-                first_seen, last_seen, play_count)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0)""",
+                art_url, release, first_seen, last_seen, play_count)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)""",
             (parsed.key, parsed.artist, parsed.title, parsed.mix,
              parsed.featuring, parsed.label, parsed.search_query,
-             seen_at, seen_at),
+             art_url, release, seen_at, seen_at),
         )
+    else:
+        # Backfill only. A track first heard on a channel that sent no art
+        # should pick it up later without overwriting what we already have.
+        if art_url and not row["art_url"]:
+            conn.execute("UPDATE tracks SET art_url = ? WHERE track_key = ?",
+                         (art_url, parsed.key))
+        if release and not row["release"]:
+            conn.execute("UPDATE tracks SET release = ? WHERE track_key = ?",
+                         (release, parsed.key))
 
     cur = conn.execute(
         """INSERT OR IGNORE INTO plays (track_key, channel_key, seen_at)

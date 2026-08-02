@@ -5,3 +5,4 @@ data/
 .pytest_cache/
 data/
 !data/.gitkeep
+.qa/

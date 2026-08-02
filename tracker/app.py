@@ -182,9 +182,9 @@ def tracks(
         total = conn.execute(
             f"SELECT COUNT(*) AS n FROM tracks t {count_clause}", count_params
         ).fetchone()["n"]
-        hues = {
-            r["key"]: r["hue"]
-            for r in conn.execute("SELECT key, hue FROM channels").fetchall()
+        chan = {
+            r["key"]: (r["hue"], r["name"])
+            for r in conn.execute("SELECT key, hue, name FROM channels").fetchall()
         }
 
     has_more = len(rows) > limit
@@ -205,13 +205,21 @@ def tracks(
             "mix": r["mix"],
             "featuring": r["featuring"],
             "label": r["label"],
+            "release": r["release"],
+            # Sized at render time: the stored URL is the 700x700 original.
+            "art": (r["art_url"] + "?size=96x96") if r["art_url"] else "",
             "plays": r["play_count"],
             "first_seen": r["first_seen"],
             "last_seen": r["last_seen"],
             "starred": bool(r["starred"]),
             "owned": bool(r["owned"]),
             "hidden": bool(r["hidden"]),
-            "channels": [{"key": c, "hue": hues.get(c, 0)} for c in chans if c],
+            "channels": [
+                {"key": c,
+                 "hue": chan.get(c, (0, c))[0],
+                 "name": chan.get(c, (0, c))[1]}
+                for c in chans if c
+            ],
         })
     return {
         "total": total,
@@ -338,7 +346,8 @@ def stats():
                       -- two compare lexicographically at the 'T'. Build the
                       -- bound in the same shape instead.
                       (SELECT COUNT(*) FROM tracks
-                        WHERE first_seen >= strftime('%Y-%m-%dT%H:%M:%S+00:00',
+                        WHERE hidden = 0
+                          AND first_seen >= strftime('%Y-%m-%dT%H:%M:%S+00:00',
                                                      'now', '-1 day'))  AS new_today"""
         ).fetchone()
         last_poll = db.get_meta(conn, "last_poll")

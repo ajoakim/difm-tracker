@@ -8,7 +8,7 @@ import signal
 import time
 
 from . import db, retention
-from .client import AudioAddict, extract_strings, track_started
+from .client import AudioAddict, extract_art, extract_strings, track_started
 from .logging_config import configure
 from .normalize import parse
 
@@ -53,7 +53,9 @@ def poll_once(api: AudioAddict, channels: dict[str, dict]) -> tuple[int, int]:
             # twice — the UNIQUE constraint on plays does the rest.
             seen_at = track_started(item) or db.now()
 
-            if db.record_play(conn, parsed, meta["key"], seen_at):
+            art_url, release = extract_art(item)
+            if db.record_play(conn, parsed, meta["key"], seen_at,
+                              art_url=art_url, release=release):
                 new_count += 1
                 log.info("new track", extra={
                     "track": parsed.display,

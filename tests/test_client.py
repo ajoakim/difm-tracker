@@ -11,7 +11,8 @@ from __future__ import annotations
 import httpx
 import pytest
 
-from tracker.client import AudioAddict, extract_strings, track_started
+from tracker.client import (AudioAddict, extract_art, extract_strings,
+                            track_started)
 from tracker.normalize import parse
 
 
@@ -210,3 +211,37 @@ def test_track_field_equals_display_artist_dash_display_title(
     depends on it."""
     for item in track_history_payload.values():
         assert item["track"] == f"{item['display_artist']} - {item['display_title']}"
+
+
+# --------------------------------------------------------------------------
+# Cover art and album
+# --------------------------------------------------------------------------
+
+def test_art_url_is_normalised_to_https():
+    """DI sends it protocol-relative, which breaks outside a browser."""
+    art, _ = extract_art({"art_url": "//cdn-images.audioaddict.com/a/b.jpg"})
+    assert art == "https://cdn-images.audioaddict.com/a/b.jpg"
+
+
+def test_absolute_art_urls_pass_through():
+    art, _ = extract_art({"art_url": "https://cdn-images.audioaddict.com/a.jpg"})
+    assert art == "https://cdn-images.audioaddict.com/a.jpg"
+
+
+@pytest.mark.parametrize("item", [
+    {}, {"art_url": ""}, {"art_url": None}, {"art_url": "/relative/path.jpg"},
+])
+def test_unusable_art_is_dropped_rather_than_half_built(item):
+    assert extract_art(item)[0] == ""
+
+
+def test_release_is_returned_alongside_art():
+    _, release = extract_art({"release": "  Breath of Peace  "})
+    assert release == "Breath of Peace"
+
+
+def test_most_live_records_carry_art(track_history_payload):
+    """98/101 on the live API. A sharp drop means the field moved."""
+    arts = [extract_art(i)[0] for i in track_history_payload.values()]
+    assert sum(1 for a in arts if a) >= len(arts) - 2
+    assert all(a.startswith("https://") for a in arts if a)

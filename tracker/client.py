@@ -133,6 +133,30 @@ def extract_strings(item: dict) -> tuple[str, str, str]:
     return raw, artist, title
 
 
+def extract_art(item: dict) -> tuple[str, str]:
+    """Return (art_url, release) — cover art and the album it came from.
+
+    `art_url` arrives protocol-relative ("//cdn-images..."), which breaks the
+    moment it is used outside a browser context, so it is normalised to https
+    on the way in.
+
+    The full asset is ~280KB at 700x700. The CDN resizes via `?size=WxH`,
+    which drops a thumbnail to ~2KB; the size is chosen at render time rather
+    than baked in here, so one stored URL serves any display size.
+    """
+    art = item.get("art_url") or ""
+    if isinstance(art, dict):                       # older shape
+        art = art.get("default") or art.get("url") or ""
+    art = str(art).strip()
+    if art.startswith("//"):
+        art = "https:" + art
+    elif art and not art.startswith(("http://", "https://")):
+        art = ""                                    # relative path we can't resolve
+
+    release = str(item.get("release") or "").strip()
+    return art, release
+
+
 def track_started(item: dict) -> str | None:
     """The moment this track began, as an ISO-8601 UTC string.
 

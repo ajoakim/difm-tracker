@@ -4,553 +4,391 @@
 <meta name="color-scheme" content="dark light">
 <title>DI Log</title>
 
+<!--
+THESIS: A track's provenance is a barcode, and now the bars carry colour —
+each channel owns a fixed position AND a stable hue, so a row encodes where
+it came from twice over and 500 stacked rows form a readable field. Cover
+art sits beside it for recognition. Refuses the plain music-app list (art
+alone tells you nothing about provenance) and the analytics dashboard.
+OWN-WORLD: Near-black ground, monospace at data density, hairline bar
+fields. Colour enters from the data only: channel hues in the bars and the
+matrix, album art as the sole imagery. No invented brand palette.
+STORY: The listener skims, recognises a sleeve, reads the bar signature to
+see how widely a track is in rotation, marks it, and watches new arrivals
+land at the top without touching the page.
+FIRST VIEWPORT: Art tile, chromatic barcode, artist/title, marks. The Signal
+band above carries the decay curve and the channel matrix.
+FORM: Datamatics field, extended with channel hue and cover art at the
+user's direction. Seed key 0c56c54f.
+FINISH: unreviewed and undocumented is unfinished; this build ends with the
+finish review, the verdict, and DESIGN.md
+-->
+
 <style>
 /* ==========================================================================
-   Colour is reserved for one thing: channel identity.
+   Colour comes from the data, never from a brand palette.
 
    Every channel carries a stable hue from the database. Rendering them all
-   at fixed lightness and chroma in OKLCH — varying only H — lets 119
-   arbitrary hues read as one family instead of a fruit salad. Nothing else
-   on the page is chromatic, so a lit mark always means "a channel", never
-   "a decoration". Starred and owned are luminance and mark shape, the way a
-   console shows armed and muted.
+   at one lightness and chroma in OKLCH — varying only H — lets 119 arbitrary
+   hues read as one family. Album art is the only imagery, and the only place
+   colour arrives that the design did not choose.
    ========================================================================== */
 :root {
-  --ground:     oklch(0.185 0.012 288);
-  --panel:      oklch(0.225 0.014 288);
-  --panel-lift: oklch(0.262 0.015 288);
-  --rule:       oklch(0.315 0.016 288);
-  --ink:        oklch(0.945 0.007 288);
-  --ink-dim:    oklch(0.680 0.013 288);
-  /* Measured, not eyeballed: ink-faint carries the metadata line under every
-     title, so it has to clear 4.5:1 against the *banded* row, not just the
-     page ground. L 0.615 gives 4.6:1 on --panel. */
-  --ink-faint:  oklch(0.615 0.014 288);
-  --hairline:   oklch(0.400 0.012 288);   /* decoration only, never text */
+  --ground: #07080A;
+  --panel:  #0D0F13;
+  --lift:   #151821;
+  --rule:   #232733;
+  --ink:    #F2F4F8;
+  --ink-dim:   #AAB0BE;
+  --ink-faint: #7C8493;
 
-  /* Channel marks. L and C are constant; only H comes from the data. */
   --chan-l: 0.72;
-  --chan-c: 0.148;
-  --slot-off: oklch(0.285 0.012 288);
+  --chan-c: 0.152;
 
-  --mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas,
-          "DejaVu Sans Mono", "Liberation Mono", monospace;
-  --body: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue",
-          sans-serif;
+  --mono: ui-monospace, "DejaVu Sans Mono", "Liberation Mono", Menlo,
+          Consolas, "Courier New", monospace;
 
-  --row-h: 3px;      /* spectrum slot width */
-  --gutter: 108px;   /* spectrum column */
+  --bar: 3px;
+  --gap: 2px;
+  --slots: 20;
+  --art: 40px;
+  --gutter: calc(var(--slots) * (var(--bar) + var(--gap)) + 12px);
+
+  --ease: cubic-bezier(0.22, 0.8, 0.28, 1);
 }
 
 @media (prefers-color-scheme: light) {
   :root {
-    --ground:     oklch(0.982 0.003 288);
-    --panel:      oklch(0.945 0.006 288);
-    --panel-lift: oklch(0.910 0.009 288);
-    --rule:       oklch(0.858 0.009 288);
-    --ink:        oklch(0.235 0.014 288);
-    --ink-dim:    oklch(0.455 0.016 288);
-    --ink-faint:  oklch(0.525 0.014 288);
-    --hairline:   oklch(0.730 0.010 288);
-    --chan-l: 0.560;
-    --chan-c: 0.170;
-    --slot-off: oklch(0.845 0.008 288);
+    --ground: #FBFBFC;
+    --panel:  #F1F2F5;
+    --lift:   #E5E7EC;
+    --rule:   #D3D7DF;
+    --ink:    #14161B;
+    --ink-dim:   #4A5160;
+    --ink-faint: #6A7280;
+    --chan-l: 0.56;
+    --chan-c: 0.165;
   }
 }
 
 * { box-sizing: border-box; }
-
 html { background: var(--ground); }
 
 body {
   margin: 0;
-  font-family: var(--body);
-  font-size: 14px;
-  line-height: 1.45;
-  color: var(--ink);
   background: var(--ground);
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
 
-/* Tracked-out mono caps carry every label, number and control on the page.
-   The one type idea: mono is the display face, not the data face. */
-.label {
-  font-family: var(--mono);
+.micro {
   font-size: 10px;
-  font-weight: 500;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.2em;
   text-transform: uppercase;
   color: var(--ink-faint);
 }
 
-:focus-visible {
-  outline: 2px solid var(--ink);
-  outline-offset: 2px;
-  border-radius: 2px;
-}
+:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+button { font: inherit; color: inherit; background: none; border: 0; }
 
 /* --------------------------------------------------------------- masthead */
 
 .masthead {
-  position: sticky;
-  top: 0;
-  z-index: 20;
+  position: sticky; top: 0; z-index: 30;
   background: var(--ground);
   border-bottom: 1px solid var(--rule);
 }
-
-.bar {
-  display: flex;
-  align-items: baseline;
-  gap: 20px;
-  padding: 14px 20px 12px;
-  max-width: 1240px;
-  margin: 0 auto;
-  flex-wrap: wrap;
-}
+.bar-row { display: flex; align-items: center; gap: 22px; padding: 12px 18px; flex-wrap: wrap; }
 
 .wordmark {
-  font-family: var(--mono);
-  font-size: 19px;
-  font-weight: 700;
-  letter-spacing: 0.34em;
-  text-transform: uppercase;
-  margin: 0;
-  color: var(--ink);
-  white-space: nowrap;
+  margin: 0; font-size: 17px; font-weight: 700;
+  letter-spacing: 0.4em; text-transform: uppercase; white-space: nowrap;
 }
-.wordmark em {
-  font-style: normal;
-  color: var(--ink-faint);
+.glyph {
+  display: inline-block; width: 24px; height: 14px;
+  background: var(--ink); vertical-align: -1px; margin-right: 11px;
+  -webkit-mask: repeating-linear-gradient(90deg, #000 0 2px, transparent 2px 3px,
+        #000 3px 4px, transparent 4px 7px, #000 7px 9px, transparent 9px 10px);
+          mask: repeating-linear-gradient(90deg, #000 0 2px, transparent 2px 3px,
+        #000 3px 4px, transparent 4px 7px, #000 7px 9px, transparent 9px 10px);
 }
 
-.readout {
-  display: flex;
-  gap: 18px;
-  flex-wrap: wrap;
-  font-family: var(--mono);
-  font-size: 12px;
-  color: var(--ink-dim);
-  letter-spacing: 0.04em;
-}
-.readout b {
-  color: var(--ink);
-  font-weight: 600;
-}
+.readout { display: flex; gap: 20px; flex-wrap: wrap; font-size: 10px;
+  letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-dim); }
+.readout .n { font-size: 13px; letter-spacing: 0.03em; color: var(--ink); font-weight: 700; }
 
-.pulse {
-  display: inline-block;
-  width: 6px; height: 6px;
-  border-radius: 50%;
-  background: var(--ink-dim);
-  margin-right: 6px;
-  vertical-align: 1px;
+.pip { display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--ink-faint); margin-right: 7px; }
+.pip.live  { background: oklch(0.76 0.17 152); }
+.pip.stale { background: oklch(0.70 0.19 35); }
+@media (prefers-reduced-motion: no-preference) {
+  .pip.live { animation: breathe 3.2s var(--ease) infinite; }
 }
-.pulse.live  { background: oklch(0.74 0.15 155); }
-.pulse.stale { background: oklch(0.68 0.19 32); }
+@keyframes breathe { 0%,100% { opacity: 1 } 50% { opacity: 0.35 } }
 
 /* ---------------------------------------------------------------- filters */
 
-.filters {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
-  padding: 0 20px 12px;
-  max-width: 1240px;
-  margin: 0 auto;
-}
+.filters { display: flex; flex-wrap: wrap; border-top: 1px solid var(--rule); }
+.filters > * { border-right: 1px solid var(--rule); }
 
 input[type="search"], select {
-  font-family: var(--mono);
-  font-size: 12px;
-  color: var(--ink);
-  background: var(--panel);
-  border: 1px solid var(--rule);
-  border-radius: 3px;
-  padding: 6px 9px;
-  min-width: 0;
+  font: inherit; font-size: 12px; color: var(--ink); background: var(--ground);
+  border: 0; border-right: 1px solid var(--rule); border-radius: 0;
+  padding: 9px 12px; min-width: 0; appearance: none;
 }
-input[type="search"] { flex: 1 1 220px; }
+input[type="search"] { flex: 1 1 200px; }
 input[type="search"]::placeholder { color: var(--ink-faint); }
+select {
+  padding-right: 26px; cursor: pointer;
+  /* The caret is a descending bar fragment — the page's own grammar. */
+  background-image: linear-gradient(var(--ink-faint), var(--ink-faint)),
+                    linear-gradient(var(--ink-faint), var(--ink-faint)),
+                    linear-gradient(var(--ink-faint), var(--ink-faint));
+  background-size: 2px 9px, 2px 6px, 2px 3px;
+  background-position: right 16px center, right 12px center, right 8px center;
+  background-repeat: no-repeat;
+}
 
 .chip {
-  font-family: var(--mono);
-  font-size: 10px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--ink-dim);
-  background: var(--panel);
-  border: 1px solid var(--rule);
-  border-radius: 3px;
-  padding: 7px 10px;
-  cursor: pointer;
+  font-size: 10px; letter-spacing: 0.15em; text-transform: uppercase;
+  color: var(--ink-dim); padding: 9px 13px; cursor: pointer; white-space: nowrap;
+  transition: background 140ms var(--ease), color 140ms var(--ease);
 }
-.chip:hover { color: var(--ink); border-color: var(--ink-faint); }
-.chip[aria-pressed="true"] {
-  color: var(--ground);
-  background: var(--ink);
-  border-color: var(--ink);
-}
+.chip:hover { background: var(--panel); color: var(--ink); }
+.chip[aria-pressed="true"] { background: var(--ink); color: var(--ground); }
 
-.grow { flex: 1 1 auto; }
+.spacer { flex: 1 1 auto; border-right: 1px solid var(--rule); }
+.links { display: flex; align-items: center; padding: 0 12px; gap: 14px; }
+.links a { color: var(--ink-faint); font-size: 10px; letter-spacing: 0.15em;
+  text-transform: uppercase; text-decoration: none; }
+.links a:hover { color: var(--ink); }
 
-.exports { display: flex; gap: 10px; }
-.exports a {
-  font-family: var(--mono);
-  font-size: 10px;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--ink-faint);
-  text-decoration: none;
-  border-bottom: 1px solid transparent;
-}
-.exports a:hover { color: var(--ink); border-bottom-color: var(--ink-faint); }
+/* ------------------------------------------------------------------ signal */
 
-/* ------------------------------------------------------------ meter bridge */
+.signal { display: grid; grid-template-columns: minmax(0,1.1fr) minmax(0,1fr);
+  border-bottom: 1px solid var(--rule); }
+.signal > section { padding: 16px 18px 18px; min-width: 0; }
+.signal > section + section { border-left: 1px solid var(--rule); }
 
-.bridge {
-  max-width: 1240px;
-  margin: 0 auto;
-  padding: 0 20px;
-}
+.sec-head { display: flex; justify-content: space-between; align-items: baseline;
+  gap: 14px; margin-bottom: 14px; flex-wrap: wrap; }
 
-.bridge-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  background: none;
-  border: 0;
-  border-bottom: 1px solid var(--rule);
-  padding: 12px 0;
-  cursor: pointer;
-  color: inherit;
-  text-align: left;
-}
-.bridge-head:hover .label { color: var(--ink); }
-.caret {
-  display: grid;
-  place-items: center;
-  color: var(--ink-faint);
-  transition: transform 140ms ease;
-}
-.caret svg { width: 12px; height: 12px; display: block; }
-.bridge[open-panel] .caret { transform: rotate(90deg); }
+.verdict { font-size: 26px; letter-spacing: -0.02em; line-height: 1.05;
+  white-space: nowrap; color: var(--ink); }
+.verdict u { text-decoration: none; font-size: 11px; letter-spacing: 0.1em;
+  color: var(--ink-faint); }
+.verdict.none { font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase;
+  color: var(--ink-faint); }
 
-.panels {
-  display: none;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-  align-items: start;          /* else the short column pads to the tall one */
-  gap: 28px 36px;
-  padding: 20px 0 24px;
-  border-bottom: 1px solid var(--rule);
-}
-.bridge[open-panel] .panels { display: grid; }
-
-.panel-title {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 12px;
-  margin-bottom: 14px;
-}
-.verdict {
-  font-family: var(--mono);
-  font-size: 22px;
-  font-weight: 500;
-  letter-spacing: -0.02em;
-  color: var(--ink);
-  line-height: 1.1;
-}
-.verdict span { color: var(--ink-faint); font-size: 12px; letter-spacing: 0; }
-
-/* Legend: two swatches naming what each part of the meter means. */
-.legend {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-family: var(--mono);
-  font-size: 10px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--ink-faint);
-  white-space: nowrap;
-}
-.legend b, .legend i {
-  width: 14px; height: 8px; border-radius: 2px; display: block;
-}
-.legend b { background: oklch(var(--chan-l) var(--chan-c) 250); }
-.legend i { background: var(--ink-faint); margin-left: 8px; }
-
-/* Discovery rate: one column per day, height = new tracks that day. */
-.decay {
-  display: flex;
-  align-items: flex-end;
-  gap: 2px;
-  height: 132px;
-  border-bottom: 1px solid var(--rule);
-}
-.day {
-  flex: 1 1 0;
-  min-width: 2px;
-  background: var(--ink-faint);
-  min-height: 1px;
-  border-radius: 1px 1px 0 0;
-}
-.day.none { background: var(--slot-off); }
+.lattice { position: relative; height: 108px; }
+.days { position: absolute; inset: 0; display: flex; align-items: flex-end; gap: 1px; }
+.day { flex: 1 1 0; min-width: 1px; background: var(--ink-dim); min-height: 1px;
+  transform-origin: bottom; }
+.day.void { background: var(--rule); height: 2px !important; min-height: 2px; }
 .day:hover { background: var(--ink); }
+@media (prefers-reduced-motion: no-preference) {
+  .days.in .day { animation: grow 520ms var(--ease) backwards; }
+}
+@keyframes grow { from { transform: scaleY(0) } to { transform: scaleY(1) } }
 
-.axis {
-  display: flex;
-  justify-content: space-between;
-  margin-top: 6px;
+.curve { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.curve path { fill: none; stroke: var(--ink); stroke-width: 1.25; }
+@media (prefers-reduced-motion: no-preference) {
+  .curve path.in { stroke-dasharray: 1400; stroke-dashoffset: 1400;
+    animation: draw 900ms var(--ease) 220ms forwards; }
 }
+@keyframes draw { to { stroke-dashoffset: 0 } }
 
-/* Channel signal: bar length = tracks seen, filled head = tracks starred. */
-.strips { display: flex; flex-direction: column; gap: 7px; }
+.axis { display: flex; justify-content: space-between; margin-top: 7px;
+  border-top: 1px solid var(--rule); padding-top: 6px; }
 
-.strip {
-  display: grid;
-  grid-template-columns: 124px minmax(0, 1fr) 52px;
-  align-items: center;
-  gap: 10px;
-}
-.strip-name {
-  font-family: var(--mono);
-  font-size: 12px;
-  color: var(--ink-dim);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.meter {
-  position: relative;
-  height: 9px;
-  background: var(--slot-off);
-  border-radius: 2px;
-  overflow: hidden;
-}
-.meter i {
-  position: absolute;
-  inset: 0 auto 0 0;
-  display: block;
-  background: var(--ink-faint);
-  border-radius: 2px;
-}
-.meter b {
-  position: absolute;
-  inset: 0 auto 0 0;
-  display: block;
-  background: oklch(var(--chan-l) var(--chan-c) var(--h));
-  border-radius: 2px;
-}
-.rate {
-  font-family: var(--mono);
-  font-size: 12px;
-  text-align: right;
-  color: var(--ink);
-}
-.rate.thin { color: var(--ink-faint); }
+.note { margin: 12px 0 0; font-size: 12px; line-height: 1.5; color: var(--ink-dim);
+  max-width: 64ch; }
 
-.footnote {
-  margin-top: 12px;
-  font-size: 12px;
-  color: var(--ink-faint);
-  line-height: 1.5;
+.matrix { display: flex; flex-direction: column; gap: 6px; }
+.mrow { display: grid; grid-template-columns: 118px minmax(0,1fr) 48px;
+  align-items: center; gap: 10px; }
+.mname { font-size: 11px; color: var(--ink-dim); overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; }
+.meter { position: relative; height: 9px; background: var(--panel); overflow: hidden; }
+/* Scaled, not resized: animating width thrashes layout on every frame. */
+.meter i, .meter b { position: absolute; inset: 0; transform-origin: left;
+  transform: scaleX(var(--w, 0)); }
+.meter i { background: var(--rule); }
+.meter b { background: oklch(var(--chan-l) var(--chan-c) var(--h)); }
+@media (prefers-reduced-motion: no-preference) {
+  .meter i, .meter b { transition: transform 620ms var(--ease); }
 }
+.mrate { font-size: 11px; text-align: right; color: var(--ink); }
+.mrate.thin { color: var(--ink-faint); }
 
-/* ------------------------------------------------------------------- list */
-
-.list {
-  list-style: none;
-  margin: 0 auto;
-  padding: 0;
-  max-width: 1240px;
+/* The legend decodes the gutter: same order, same hues, and each entry
+   filters to that channel. Without it the bars were an unlabelled cipher. */
+.legend {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 9px 18px; border-bottom: 1px solid var(--rule);
 }
+.legend .micro { margin-right: 4px; }
+.lg {
+  display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
+  font-size: 10px; letter-spacing: 0.06em; color: var(--ink-dim);
+  padding: 3px 6px; border-radius: 2px;
+}
+.lg i { width: var(--bar); height: 11px; flex: none;
+  background: oklch(var(--chan-l) var(--chan-c) var(--h)); }
+.lg:hover { background: var(--panel); color: var(--ink); }
 
-/* No rules between rows. The spectrum gutter carries the vertical rhythm,
-   and a faint alternating tint does the banding — a full-width hairline
-   grid would turn this into a spreadsheet. */
+/* -------------------------------------------------------------------- list */
+
+.list { list-style: none; margin: 0; padding: 0; }
+
 .row {
   display: grid;
-  grid-template-columns: var(--gutter) minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 16px;
-  padding: 4px 20px;
+  grid-template-columns: var(--art) var(--gutter) minmax(0,1fr) auto;
+  align-items: center; gap: 14px;
+  padding: 6px 18px;
+  border-bottom: 1px solid var(--rule);
+  transition: background 120ms var(--ease);
 }
-.row:nth-child(even) { background: var(--panel); }
-.row:hover { background: var(--panel-lift); }
-.row.starred .title { color: var(--ink); font-weight: 600; }
-.row.hidden-track { opacity: 0.38; }
+.row.starred { background: var(--lift); }
+.row:hover, .row.starred:hover { background: var(--panel); }
+.row.starred .title { color: var(--ink); }
+.row.dim .title, .row.dim .meta { color: var(--ink-faint); }
+.row.dim .art { opacity: 0.45; }
 
-/* The spectrum. Every channel owns a fixed slot, ordered by hue, so a
-   given channel always sits at the same x across every row. Scanning the
-   list vertically then shows which tracks share a channel cohort — the
-   thing arbitrary per-row ordering destroys. */
-.spectrum {
-  display: flex;
-  gap: 1px;
-  height: 16px;
-  align-items: stretch;
+/* A new arrival glows from its own channel hue, then settles. It never
+   moves after landing — the row you were reading does not jump. */
+.row.fresh { background:
+  color-mix(in oklab, oklch(var(--chan-l) var(--chan-c) var(--h)) 16%, transparent); }
+@media (prefers-reduced-motion: no-preference) {
+  .row.fresh { animation: arrive 420ms var(--ease) backwards; }
 }
-/* Unlit slots are barely there — they exist to hold position, not to be
-   read. Any more contrast and 22 empty slots out-shout the one lit mark
-   that carries the information. */
-.slot {
-  width: var(--row-h);
-  background: var(--slot-off);
-  border-radius: 1px;
-  opacity: 0.5;
+@keyframes arrive {
+  from { opacity: 0; transform: translateY(-8px); }
+  to   { opacity: 1; transform: none; }
 }
-.slot.lit {
-  background: oklch(var(--chan-l) var(--chan-c) var(--h));
-  opacity: 1;
+
+/* Cover art. The fallback is not a placeholder icon — it is the track's own
+   channel hues, so a missing sleeve still says where the track came from. */
+.art { position: relative; width: var(--art); height: var(--art);
+  background: var(--panel); overflow: hidden; flex: none; }
+.art .fb { position: absolute; inset: 0; }
+.art img { position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: cover; opacity: 0; transition: opacity 320ms var(--ease); }
+.art img.ok { opacity: 1; }
+
+.code { display: flex; gap: 2px; height: 22px; align-items: stretch; }
+.code span { width: var(--bar); background: var(--rule); }
+.code span.on { background: oklch(var(--chan-l) var(--chan-c) var(--h)); }
+.code span.rest { width: 2px; margin-left: 4px; align-self: center; height: 8px;
+  background: var(--rule); }
+.code span.rest.on { background: var(--ink-faint); }
+@media (prefers-reduced-motion: no-preference) {
+  .row.fresh .code span.on { animation: lift 460ms var(--ease) backwards; }
 }
-/* "Also played somewhere outside your top channels." It has to be visible
-   or a row reads as played nowhere, but it is not a channel and must not
-   compete with one — so: half height, no hue, low weight. */
-.slot.rest {
-  width: 2px;
-  margin-left: 4px;
-  align-self: center;
-  height: 7px;
-  background: var(--hairline);
-  opacity: 0.25;
-  border-radius: 1px;
-}
-.slot.rest.lit { opacity: 0.75; }
+@keyframes lift { from { transform: scaleY(0.2) } to { transform: scaleY(1) } }
 
 .meat { min-width: 0; }
+.title { font-size: 13px; white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; color: var(--ink); }
+.title .who { font-weight: 700; }
+.title .sl { color: var(--ink-faint); padding: 0 8px; }
+.meta { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase;
+  color: var(--ink-faint); white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; }
+.meta em { font-style: normal; padding: 0 6px; opacity: 0.55; }
+.meta .new { color: var(--ink); font-weight: 700; }
+.meta .ch { color: var(--ink-dim); }
 
-.title {
-  font-size: 15px;
-  color: var(--ink);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.title .artist { color: var(--ink-dim); }
-.title .artist::after {
-  content: " — ";
-  color: var(--ink-faint);
-}
-
-.sub {
-  font-family: var(--mono);
-  font-size: 12px;
-  color: var(--ink-faint);
-  letter-spacing: 0.03em;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  margin-top: 1px;
-}
-.sub .mix { color: var(--ink-dim); }
-.sub i { font-style: normal; opacity: 0.5; margin: 0 5px; }
-
-.actions { display: flex; gap: 4px; }
-
-.mark {
-  width: 24px;
-  height: 22px;
-  display: grid;
-  place-items: center;
-  background: none;
-  border: 0;
-  border-radius: 3px;
-  color: var(--ink-faint);
-  cursor: pointer;
-  padding: 0;
-}
+.marks { display: flex; gap: 5px; }
+.mark { width: 24px; height: 24px; display: grid; place-items: center;
+  cursor: pointer; color: var(--ink-faint); border-radius: 2px;
+  transition: color 120ms var(--ease), background 120ms var(--ease); }
 .mark svg { width: 13px; height: 13px; }
-/* Hollow means unmarked, filled means marked — the shape carries the state,
-   so no second accent colour is needed to signal it. */
-.mark svg path { fill: none; stroke: currentColor; stroke-width: 1.3; }
-.mark[data-field="hide"] svg path,
-.mark svg path[stroke-width="1.7"] { stroke-width: 1.7; }
-.mark:hover { color: var(--ink); background: var(--rule); }
+.mark svg path { fill: none; stroke: currentColor; stroke-width: 1.4; }
+.mark:hover { color: var(--ink); background: var(--lift); }
 .mark[aria-pressed="true"] { color: var(--ink); }
 .mark[aria-pressed="true"] svg path { fill: currentColor; }
-.mark[data-field="hidden"][aria-pressed="true"] svg path { fill: none; }
-.row:not(:hover) .mark[aria-pressed="false"] { opacity: 0.25; }
-
-/* -------------------------------------------------------------- messaging */
-
-.notice {
-  max-width: 1240px;
-  margin: 0 auto;
-  padding: 56px 20px;
-  text-align: center;
-  color: var(--ink-dim);
-}
-.notice b { display: block; color: var(--ink); margin-bottom: 6px; }
-
-.foot {
-  max-width: 1240px;
-  margin: 0 auto;
-  padding: 22px 20px 60px;
-  text-align: center;
+.mark[data-f="hidden"] svg path { fill: none !important; stroke-width: 1.8; }
+@media (hover: hover) {
+  .row:not(:hover) .mark[aria-pressed="false"] { color: var(--ink-faint); }
 }
 
-.more {
-  font-family: var(--mono);
-  font-size: 10px;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  color: var(--ink-dim);
-  background: var(--panel);
-  border: 1px solid var(--rule);
-  border-radius: 3px;
-  padding: 9px 18px;
-  cursor: pointer;
+/* New-arrivals pill: shown when the reader is not at the top, so rows are
+   never inserted under their eyes without consent. */
+.pill {
+  position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%);
+  z-index: 40; padding: 9px 16px; cursor: pointer;
+  background: var(--ink); color: var(--ground);
+  font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase;
+  border-radius: 2px; box-shadow: 0 6px 22px rgba(0,0,0,0.45);
 }
-.more:hover { color: var(--ink); border-color: var(--ink-faint); }
-
-.sr {
-  position: absolute;
-  width: 1px; height: 1px;
-  padding: 0; margin: -1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  white-space: nowrap;
+@media (prefers-reduced-motion: no-preference) {
+  .pill { animation: arrive 300ms var(--ease); }
 }
 
-/* ------------------------------------------------------------- responsive */
+.notice { padding: 70px 18px; text-align: center; color: var(--ink-dim); }
+.notice b { display: block; font-size: 16px; color: var(--ink); margin-bottom: 9px; }
+.notice p { margin: 0; font-size: 11px; letter-spacing: 0.09em; text-transform: uppercase; }
 
-@media (max-width: 860px) {
-  .panels { grid-template-columns: minmax(0, 1fr); gap: 30px; }
+.foot { padding: 22px 18px 70px; text-align: center; }
+.more { font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase;
+  border: 1px solid var(--rule); color: var(--ink-dim); padding: 10px 22px;
+  cursor: pointer; }
+.more:hover { border-color: var(--ink-faint); color: var(--ink); }
+
+.sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.sig-toggle { display: block; width: 100%; text-align: left; padding: 11px 12px;
+  border-bottom: 1px solid var(--rule); cursor: pointer; }
+.sig-toggle::after { content: " +"; }
+.sig-toggle[aria-expanded="true"]::after { content: " \2212"; }
+
+.signal { display: none; }
+.signal.open { display: grid; }
+
+@media (max-width: 900px) {
+  .signal.open { grid-template-columns: minmax(0,1fr); }
+  .signal > section + section { border-left: 0; border-top: 1px solid var(--rule); }
 }
 
 @media (max-width: 620px) {
-  :root { --gutter: 56px; }
-  .bar { gap: 10px; padding: 12px 14px 10px; }
-  .filters, .bridge, .row, .notice, .foot { padding-left: 14px; padding-right: 14px; }
-  .row { gap: 10px; align-items: start; }
-  .spectrum { flex-wrap: wrap; height: auto; gap: 2px; }
-  .slot { display: none; }
-  .slot.lit { display: block; height: 13px; }
-  .strip { grid-template-columns: 84px minmax(0, 1fr) 54px; }
-  .actions { flex-direction: column; }
+  :root { --art: 34px; }
+  /* The bars cost 54px and, with the channel now named in the row text,
+     tell a phone reader nothing the words do not. Give the space to the
+     title, which was being truncated mid-word. */
+  .code { display: none; }
+  .row { grid-template-columns: var(--art) minmax(0,1fr) auto;
+    gap: 10px; padding: 6px 12px; }
+  /* One scrollable line, not six stacked rows above the first track. */
+  .legend { flex-wrap: nowrap; overflow-x: auto; padding: 8px 12px;
+    scrollbar-width: none; }
+  .legend::-webkit-scrollbar { display: none; }
+  .lg { flex: none; }
+  .bar-row { padding: 11px 12px; gap: 12px; }
+  .signal > section { padding: 14px 12px 16px; }
+  .verdict { font-size: 21px; }
+  .mrow { grid-template-columns: 88px minmax(0,1fr) 40px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  * { transition: none !important; animation: none !important; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 </style>
 
 <header class="masthead">
-  <div class="bar">
-    <h1 class="wordmark">DI<em>·</em>LOG</h1>
+  <div class="bar-row">
+    <h1 class="wordmark"><i class="glyph"></i>DI LOG</h1>
     <div class="readout" id="readout"></div>
   </div>
-
   <div class="filters">
-    <input type="search" id="q" placeholder="artist, title, mix, label"
+    <input type="search" id="q" placeholder="artist / title / mix / label"
            aria-label="Filter by artist, title, mix or label">
-    <select id="channel" aria-label="Channel">
-      <option value="">all channels</option>
-    </select>
+    <select id="channel" aria-label="Channel"><option value="">all channels</option></select>
     <select id="sort" aria-label="Sort">
       <option value="first_seen">newest first</option>
       <option value="last_seen">recently played</option>
@@ -560,50 +398,44 @@ input[type="search"]::placeholder { color: var(--ink-faint); }
     </select>
     <button class="chip" id="f-starred" aria-pressed="false">starred</button>
     <button class="chip" id="f-unowned" aria-pressed="false">not owned</button>
-    <button class="chip" id="f-hidden" aria-pressed="false">show hidden</button>
-    <span class="grow"></span>
-    <span class="exports">
-      <a href="/api/export.csv">csv</a>
-      <a href="/api/export.m3u">m3u</a>
-    </span>
+    <button class="chip" id="f-hidden" aria-pressed="false">hidden</button>
+    <span class="spacer"></span>
+    <span class="links"><a href="/api/export.csv">csv</a><a href="/api/export.m3u">m3u</a></span>
   </div>
 </header>
 
-<section class="bridge" id="bridge">
-  <button class="bridge-head" id="bridge-toggle" aria-expanded="true"
-          aria-controls="panels">
-    <span class="caret" id="caret"></span>
-    <span class="label">Signal</span>
-  </button>
+<button class="sig-toggle micro" id="sig-toggle" aria-expanded="false"
+        aria-controls="signal">Signal</button>
 
-  <div class="panels" id="panels">
-    <div>
-      <div class="panel-title">
-        <span class="label">Discovery rate</span>
-        <span class="verdict" id="decay-verdict"></span>
-      </div>
-      <div class="decay" id="decay" role="img" aria-label="New tracks per day"></div>
-      <div class="axis">
-        <span class="label" id="decay-from"></span>
-        <span class="label" id="decay-to"></span>
-      </div>
-      <p class="footnote" id="decay-note"></p>
+<div class="signal" id="signal">
+  <section aria-label="Discovery rate">
+    <div class="sec-head">
+      <span class="micro">Discovery rate</span>
+      <span class="verdict" id="verdict"></span>
     </div>
-
-    <div>
-      <div class="panel-title">
-        <span class="label">Channel signal</span>
-        <span class="legend"><b></b>tracks<i></i>starred</span>
-      </div>
-      <div class="strips" id="strips"></div>
-      <p class="footnote" id="signal-note"></p>
+    <div class="lattice">
+      <div class="days" id="days"></div>
+      <svg class="curve" id="curve" preserveAspectRatio="none" aria-hidden="true"></svg>
     </div>
-  </div>
-</section>
+    <div class="axis"><span class="micro" id="ax-from"></span><span class="micro" id="ax-to"></span></div>
+    <p class="note" id="decay-note"></p>
+  </section>
+  <section aria-label="Channel signal">
+    <div class="sec-head">
+      <span class="micro">Channel signal</span>
+      <span class="micro">bar tracks · fill starred</span>
+    </div>
+    <div class="matrix" id="matrix"></div>
+    <p class="note" id="signal-note"></p>
+  </section>
+</div>
 
-<ul class="list" id="list"></ul>
+<div class="legend" id="legend" hidden></div>
+
+<main><ul class="list" id="list" aria-label="Track log"></ul>
 <div id="notice"></div>
-<div class="foot"><button class="more" id="more" hidden>load more</button></div>
+<div class="foot"><button class="more" id="more" hidden>load more</button></div></main>
+<div id="pill-slot"></div>
 <div class="sr" id="live" role="status" aria-live="polite"></div>
 
 <script>
@@ -613,28 +445,23 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g,
   c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
-/* Drawn, not typed. A system-font build has no guarantee that ★ or ✕ exist
-   in any installed face, and a missing glyph renders as a tofu box. These
-   also carry the state: hollow is unmarked, filled is marked. */
-const svg = d =>
-  `<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">${d}</svg>`;
+const svg = d => `<svg viewBox="0 0 16 16" aria-hidden="true">${d}</svg>`;
 const ICON = {
   star: svg('<path d="M8 1.9l1.83 3.9 4.17.58-3.04 2.9.76 4.16L8 11.47 4.28 13.44l.76-4.16L2 6.38l4.17-.58z"/>'),
   own:  svg('<path d="M8 2.1L13.9 8 8 13.9 2.1 8z"/>'),
-  hide: svg('<path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>'),
-  caret: svg('<path d="M6 3.5L11 8l-5 4.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>'),
+  hide: svg('<path d="M3.8 3.8l8.4 8.4M12.2 3.8l-8.4 8.4" stroke-linecap="round"/>'),
 };
 
-/* Filters live in the query string so a reload — or a bookmark — lands on
-   the same view. The URL is the state; `state` is just a parsed copy. */
 const DEFAULTS = {
   q: "", channel: "", sort: "first_seen", direction: "desc",
-  starred: false, unowned: false, include_hidden: false, days: 30,
+  starred: false, unowned: false, include_hidden: false, days: 45,
 };
 const state = { ...DEFAULTS };
 let cursor = "", loading = false, exhausted = false;
-let slots = [];            // channel keys, hue-ordered — the spectrum layout
-let slotIndex = new Map();
+let slots = [], slotIndex = new Map(), hueOf = new Map();
+let known = new Set();        // track keys already rendered
+let pending = [];             // arrivals waiting for the reader to come up
+const REDUCED = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 function readUrl() {
   const p = new URLSearchParams(location.search);
@@ -642,17 +469,14 @@ function readUrl() {
     if (!p.has(k)) continue;
     const v = p.get(k);
     state[k] = typeof DEFAULTS[k] === "boolean" ? v === "1"
-             : typeof DEFAULTS[k] === "number"  ? (Number(v) || DEFAULTS[k])
-             : v;
+             : typeof DEFAULTS[k] === "number" ? (Number(v) || DEFAULTS[k]) : v;
   }
 }
-
 function writeUrl() {
   const p = new URLSearchParams();
   for (const [k, d] of Object.entries(DEFAULTS)) {
-    const v = state[k];
-    if (v === d) continue;
-    p.set(k, typeof d === "boolean" ? "1" : String(v));
+    if (state[k] === d) continue;
+    p.set(k, typeof d === "boolean" ? "1" : String(state[k]));
   }
   const qs = p.toString();
   history.replaceState(null, "", qs ? "?" + qs : location.pathname);
@@ -670,106 +494,140 @@ function ago(iso) {
 
 /* ------------------------------------------------------------------ header */
 
+let lastTotal = null;
+
 async function loadReadout() {
   const [stats, health] = await Promise.all([
     fetch("/api/stats").then(r => r.json()).catch(() => null),
     fetch("/healthz").then(r => r.json()).catch(() => null),
   ]);
   if (!stats) return;
-
-  const live = health && health.ok;
-  const cls = !health ? "" : live ? "live" : "stale";
-  const poll = !health ? "unknown"
-    : live ? "polling · " + ago(health.last_poll) + " ago"
+  const ok = health && health.ok;
+  const cls = !health ? "" : ok ? "live" : "stale";
+  const word = !health ? "unknown"
+    : ok ? "polled " + ago(health.last_poll) + " ago"
     : health.reason === "never polled" ? "not started"
-    : "stale · " + ago(health.last_poll) + " ago";
+    : "stale — " + ago(health.last_poll) + " ago";
 
   $("readout").innerHTML = `
-    <span><b>${stats.tracks.toLocaleString()}</b> tracks</span>
-    <span><b>${stats.new_today.toLocaleString()}</b> today</span>
-    <span><b>${stats.starred.toLocaleString()}</b> starred</span>
-    <span><span class="pulse ${cls}"></span>${esc(poll)}</span>`;
+    <span><b class="n">${stats.tracks.toLocaleString()}</b> tracks</span>
+    <span><b class="n">${stats.new_today.toLocaleString()}</b> today</span>
+    <span><b class="n">${stats.starred.toLocaleString()}</b> starred</span>
+    <span><i class="pip ${cls}"></i>${esc(word)}</span>`;
+
+  // The poller found something: pull just the new rows, not the whole page.
+  if (lastTotal !== null && stats.tracks > lastTotal) checkArrivals();
+  lastTotal = stats.tracks;
 }
 
-/* ---------------------------------------------------------------- spectrum */
+/* ---------------------------------------------------------------- barcode */
 
-/* Slot order is fixed for the session and sorted by hue, so the gutter reads
-   left-to-right as a spectrum and a channel never moves between rows. */
 function buildSlots(channels) {
-  // Which channels get a slot is decided by volume — the ones you actually
-  // hear. Only then are they laid out in hue order, so the gutter reads as
-  // a spectrum. Sorting by hue first would have picked the 24 lowest hues,
-  // which is nobody's listening history.
   const active = channels.filter(c => c.tracks > 0);
-  const top = [...active].sort((a, b) => b.tracks - a.tracks).slice(0, 22);
+  for (const c of channels) hueOf.set(c.key, c.hue);
+  const top = [...active].sort((a, b) => b.tracks - a.tracks).slice(0, 20);
   top.sort((a, b) => a.hue - b.hue || a.key.localeCompare(b.key));
   slots = top;
   slotIndex = new Map(slots.map((c, i) => [c.key, i]));
-  document.documentElement.style.setProperty(
-    "--gutter", Math.max(40, slots.length * 4 + 8) + "px");
+  document.documentElement.style.setProperty("--slots", String(slots.length));
+  const lg = $("legend");
+  lg.hidden = !slots.length;
+  lg.innerHTML = `<span class="micro">Bars</span>` + slots.map(c =>
+    `<button class="lg" style="--h:${c.hue}" data-key="${esc(c.key)}"
+       title="Filter to ${esc(c.name)}"><i></i>${esc(c.name)}</button>`).join("");
+  lg.querySelectorAll(".lg").forEach(b => b.addEventListener("click", () => {
+    state.channel = state.channel === b.dataset.key ? "" : b.dataset.key;
+    $("channel").value = state.channel; reload();
+  }));
 }
 
-function spectrum(trackChannels) {
-  const lit = new Map();
-  let overflow = 0;
-  for (const c of trackChannels) {
+function barcode(chans) {
+  const on = new Map();
+  let rest = 0;
+  for (const c of chans) {
     const i = slotIndex.get(c.key);
-    if (i !== undefined) lit.set(i, c.hue); else overflow++;
+    if (i === undefined) rest++; else on.set(i, c.hue);
   }
-  let html = "";
+  let out = "";
   for (let i = 0; i < slots.length; i++) {
-    html += lit.has(i)
-      ? `<span class="slot lit" style="--h:${lit.get(i)}"></span>`
-      : `<span class="slot"></span>`;
+    out += on.has(i)
+      ? `<span class="on" style="--h:${on.get(i)}"></span>`
+      : `<span></span>`;
   }
-  // Channels outside the top slots still have to be visible, or a row would
-  // read as "played nowhere".
-  html += `<span class="slot rest${overflow ? " lit" : ""}"></span>`;
-  return html;
+  return out + `<span class="rest${rest ? " on" : ""}"></span>`;
+}
+
+/* The fallback sleeve is built from the track's own channel hues, so a
+   missing image still carries provenance instead of showing a grey box. */
+function fallback(chans) {
+  const hues = chans.map(c => c.hue);
+  if (!hues.length) return `background: var(--panel)`;
+  if (hues.length === 1)
+    return `background: oklch(var(--chan-l) var(--chan-c) ${hues[0]})`;
+  const stops = hues.slice(0, 4)
+    .map((h, i, a) => `oklch(var(--chan-l) var(--chan-c) ${h}) ${(i / a.length) * 100}% ${((i + 1) / a.length) * 100}%`)
+    .join(", ");
+  return `background: linear-gradient(135deg, ${stops})`;
 }
 
 /* -------------------------------------------------------------------- list */
 
-function rowHtml(t) {
+function rowHtml(t, fresh) {
   const names = t.channels.map(c => c.key).join(", ") || "no channel recorded";
   const bits = [];
-  if (t.mix) bits.push(`<span class="mix">${esc(t.mix)}</span>`);
-  if (t.featuring) bits.push("feat. " + esc(t.featuring));
+  if (fresh) bits.push('<span class="new">new</span>');
+  const chanNames = t.channels.map(c => c.name || c.key);
+  if (chanNames.length) bits.push(
+    `<span class="ch">${esc(chanNames.slice(0, 2).join(" + "))}`
+    + (chanNames.length > 2 ? ` +${chanNames.length - 2}` : "") + "</span>");
+  if (t.mix) bits.push(esc(t.mix));
+  if (t.release) bits.push(esc(t.release));
+  if (t.featuring) bits.push("feat " + esc(t.featuring));
   if (t.label) bits.push(esc(t.label));
-  bits.push(t.plays === 1 ? "1 play" : t.plays.toLocaleString() + " plays");
-  bits.push("first heard " + ago(t.first_seen) + " ago");
+  bits.push(t.plays === 1 ? "1 play" : t.plays + " plays");
+  bits.push(ago(t.first_seen));
 
-  return `
-    <li class="row${t.starred ? " starred" : ""}${t.hidden ? " hidden-track" : ""}" data-key="${esc(t.key)}">
-      <div class="spectrum" role="img" aria-label="Played on ${esc(names)}"
-           title="${esc(names)}">${spectrum(t.channels)}</div>
-      <div class="meat">
-        <div class="title"><span class="artist">${esc(t.artist)}</span>${esc(t.title)}</div>
-        <div class="sub">${bits.join('<i>·</i>')}</div>
-      </div>
-      <div class="actions">
-        <button class="mark" data-field="starred" aria-pressed="${t.starred}"
-                title="Star" aria-label="Star ${esc(t.artist)} ${esc(t.title)}">${ICON.star}</button>
-        <button class="mark" data-field="owned" aria-pressed="${t.owned}"
-                title="Own" aria-label="Mark owned">${ICON.own}</button>
-        <button class="mark" data-field="hidden" aria-pressed="${!!t.hidden}"
-                title="${t.hidden ? "Unhide" : "Hide"}"
-                aria-label="${t.hidden ? "Unhide" : "Hide"}">${ICON.hide}</button>
-      </div>
-    </li>`;
+  const h = t.channels.length ? t.channels[0].hue : 0;
+  const img = t.art
+    ? `<img src="${esc(t.art)}" alt="" loading="lazy" decoding="async"
+            onload="this.classList.add('ok')" onerror="this.remove()">`
+    : "";
+
+  return `<li class="row${t.starred ? " starred" : ""}${t.hidden ? " dim" : ""}${fresh ? " fresh" : ""}"
+      data-key="${esc(t.key)}" style="--h:${h}">
+    <div class="art"><div class="fb" style="${fallback(t.channels)}"></div>${img}</div>
+    <div class="code" role="img" aria-label="Channels: ${esc(names)}"
+         title="${esc(names)}">${barcode(t.channels)}</div>
+    <div class="meat">
+      <div class="title"><span class="who">${esc(t.artist)}</span><span class="sl">/</span>${esc(t.title)}</div>
+      <div class="meta">${bits.join("<em>·</em>")}</div>
+    </div>
+    <div class="marks">
+      <button class="mark" data-f="starred" aria-pressed="${!!t.starred}"
+        aria-label="Star ${esc(t.artist)} — ${esc(t.title)}" title="Star">${ICON.star}</button>
+      <button class="mark" data-f="owned" aria-pressed="${!!t.owned}"
+        aria-label="Mark owned" title="Own">${ICON.own}</button>
+      <button class="mark" data-f="hidden" aria-pressed="${!!t.hidden}"
+        aria-label="${t.hidden ? "Unhide" : "Hide"}" title="${t.hidden ? "Unhide" : "Hide"}">${ICON.hide}</button>
+    </div>
+  </li>`;
 }
 
-async function load(append) {
-  if (loading) return;
-  loading = true;
-
+function params(extra = {}) {
   const p = new URLSearchParams({ limit: "100", sort: state.sort,
-                                  direction: state.direction });
+                                  direction: state.direction, ...extra });
   if (state.q) p.set("q", state.q);
   if (state.channel) p.set("channel", state.channel);
   if (state.starred) p.set("starred", "true");
   if (state.unowned) p.set("unowned", "true");
   if (state.include_hidden) p.set("include_hidden", "true");
+  return p;
+}
+
+async function load(append) {
+  if (loading) return;
+  loading = true;
+  const p = params();
   if (append && cursor) p.set("cursor", cursor);
 
   let data;
@@ -777,166 +635,216 @@ async function load(append) {
     const res = await fetch("/api/tracks?" + p);
     if (!res.ok) throw new Error(res.status);
     data = await res.json();
-  } catch (err) {
+  } catch (e) {
     loading = false;
-    $("notice").innerHTML =
-      `<div class="notice"><b>Can't reach the log.</b>` +
-      `The web service may be down. Retry in a moment.</div>`;
+    $("notice").innerHTML = `<div class="notice"><b>The log is unreachable.</b>
+      <p>The web service is not answering. Retry in a moment.</p></div>`;
     return;
   }
 
   cursor = data.next_cursor || "";
   exhausted = !data.has_more;
+  if (!append) { known = new Set(); $("list").innerHTML = ""; }
 
-  const html = data.items.map(rowHtml).join("");
-  if (append) $("list").insertAdjacentHTML("beforeend", html);
-  else $("list").innerHTML = html;
+  const html = data.items.map(t => { known.add(t.key); return rowHtml(t, false); }).join("");
+  $("list").insertAdjacentHTML("beforeend", html);
 
   $("more").hidden = exhausted;
-  $("notice").innerHTML = data.items.length || append ? "" : emptyNotice();
+  $("notice").innerHTML = ($("list").children.length) ? "" : empty();
   $("live").textContent =
     `${data.total.toLocaleString()} tracks match. Showing ${$("list").children.length}.`;
-
   loading = false;
 }
 
-function emptyNotice() {
+function empty() {
   const filtered = state.q || state.channel || state.starred || state.unowned;
   return filtered
-    ? `<div class="notice"><b>No tracks match.</b>Clear the filters to see everything.</div>`
-    : `<div class="notice"><b>Nothing logged yet.</b>Start the poller and tracks appear as DI plays them.</div>`;
+    ? `<div class="notice"><b>Nothing matches.</b><p>Clear the filters to see the whole log.</p></div>`
+    : `<div class="notice"><b>Nothing logged yet.</b><p>Start the poller and tracks appear as DI plays them.</p></div>`;
 }
 
-function reload() { cursor = ""; exhausted = false; writeUrl(); load(false); }
+function reload() { cursor = ""; exhausted = false; pending = []; renderPill(); writeUrl(); load(false); }
 
-/* ------------------------------------------------------------------ marking */
+/* --------------------------------------------------------------- arrivals */
 
-/* Optimistic: the mark flips immediately and reverts only if the write
-   fails. Nothing re-fetches, so the scroll position never jumps. */
+/* Auto-reload fetches only the newest page and keeps what we have not seen.
+   Rows are prepended only while the reader is at the top; otherwise they
+   queue behind a pill, so the list never shifts under someone mid-scan. */
+async function checkArrivals() {
+  if (state.sort !== "first_seen" || state.direction !== "desc") return;
+  let data;
+  try {
+    data = await fetch("/api/tracks?" + params({ limit: "40" })).then(r => r.json());
+  } catch (e) { return; }
+
+  const fresh = data.items.filter(t => !known.has(t.key));
+  if (!fresh.length) return;
+  fresh.forEach(t => known.add(t.key));
+
+  if (window.scrollY < 120) insert(fresh);
+  else { pending = fresh.concat(pending); renderPill(); }
+}
+
+function insert(items) {
+  $("list").insertAdjacentHTML("afterbegin",
+    items.map(t => rowHtml(t, true)).join(""));
+  $("notice").innerHTML = "";
+  $("live").textContent = `${items.length} new track${items.length > 1 ? "s" : ""}.`;
+  // The highlight is a landing flourish, not a permanent state.
+  setTimeout(() => document.querySelectorAll(".row.fresh")
+    .forEach(r => r.classList.remove("fresh")), 9000);
+}
+
+function renderPill() {
+  const slot = $("pill-slot");
+  if (!pending.length) { slot.innerHTML = ""; return; }
+  slot.innerHTML =
+    `<button class="pill" id="pill">${pending.length} new — show</button>`;
+  $("pill").onclick = () => {
+    const items = pending; pending = []; renderPill();
+    insert(items);
+    window.scrollTo({ top: 0, behavior: REDUCED ? "auto" : "smooth" });
+  };
+}
+
+/* ----------------------------------------------------------------- marking */
+
 async function toggle(btn, row) {
-  const field = btn.dataset.field;
+  const f = btn.dataset.f;
   const next = btn.getAttribute("aria-pressed") !== "true";
   btn.setAttribute("aria-pressed", String(next));
-  if (field === "starred") row.classList.toggle("starred", next);
-  if (field === "hidden") row.classList.toggle("hidden-track", next);
-
+  if (f === "starred") row.classList.toggle("starred", next);
+  if (f === "hidden") row.classList.toggle("dim", next);
   try {
-    const res = await fetch(
-      `/api/tracks/${encodeURIComponent(row.dataset.key)}/${field}`,
-      { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ value: next }) });
+    const res = await fetch(`/api/tracks/${encodeURIComponent(row.dataset.key)}/${f}`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ value: next }),
+    });
     if (!res.ok) throw new Error(res.status);
-    if (field === "hidden" && next && !state.include_hidden) {
-      row.remove();
-    }
-  } catch (err) {
+    if (f === "hidden" && next && !state.include_hidden) row.remove();
+  } catch (e) {
     btn.setAttribute("aria-pressed", String(!next));
-    if (field === "starred") row.classList.toggle("starred", !next);
-    if (field === "hidden") row.classList.toggle("hidden-track", !next);
-    $("live").textContent = "That didn't save. Try again.";
+    if (f === "starred") row.classList.toggle("starred", !next);
+    if (f === "hidden") row.classList.toggle("dim", !next);
+    $("live").textContent = "That did not save. Try again.";
   }
 }
 
-/* ------------------------------------------------------------ meter bridge */
+/* ------------------------------------------------------------------ signal */
 
 async function loadSignal() {
-  const channels = await fetch("/api/channels/signal")
-    .then(r => r.json()).catch(() => []);
-  if (!channels.length) return;
+  const chans = await fetch("/api/channels/signal")
+    .then(r => r.json()).catch(() => null);
+  if (!chans) { $("signal-note").textContent =
+      "Channel data is unavailable, so the bars are unlabelled."; return; }
+  if (!chans.length) return;
+  buildSlots(chans);
 
-  buildSlots(channels);
-
-  const sel = $("channel");
-  const chosen = state.channel;
+  const sel = $("channel"), chosen = state.channel;
   sel.innerHTML = `<option value="">all channels</option>` +
-    [...channels].filter(c => c.tracks > 0)
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .map(c => `<option value="${esc(c.key)}">${esc(c.name)} (${c.tracks})</option>`)
-      .join("");
+    [...chans].filter(c => c.tracks > 0).sort((a, b) => a.name.localeCompare(b.name))
+      .map(c => `<option value="${esc(c.key)}">${esc(c.name)} · ${c.tracks}</option>`).join("");
   sel.value = chosen;
 
-  /* A rate needs a denominator you can believe. Below the threshold the
-     percentage is shown dimmed, because 1 star from 3 tracks is not a 33%
-     channel — it's an unanswered question. */
   const MIN = 15;
-  const ranked = channels.filter(c => c.tracks > 0).sort((a, b) =>
-    (b.tracks >= MIN) - (a.tracks >= MIN) ||
-    b.star_rate - a.star_rate || b.tracks - a.tracks);
-  const top = ranked.slice(0, 12);
+  const withData = chans.filter(c => c.tracks > 0);
+  const ranked = [...withData].sort((a, b) =>
+    (b.tracks >= MIN) - (a.tracks >= MIN) || b.star_rate - a.star_rate || b.tracks - a.tracks);
+  const ready = ranked.filter(c => c.tracks >= MIN);
+
+  /* Early on, every channel has one or two tracks and a star rate is
+     meaningless. Rank by volume until there is something to rank. */
+  const top = (ready.length ? ranked : [...withData].sort((a, b) => b.tracks - a.tracks))
+    .slice(0, 11);
   const widest = Math.max(1, ...top.map(c => c.tracks));
 
-  $("strips").innerHTML = top.map(c => {
-    const thin = c.tracks < MIN;
-    const bar = (c.tracks / widest) * 100;
-    const head = (c.starred / widest) * 100;
-    return `
-      <div class="strip">
-        <div class="strip-name" title="${esc(c.name)}">${esc(c.name)}</div>
-        <div class="meter" style="--h:${c.hue}"
-             role="img" aria-label="${esc(c.name)}: ${c.tracks} tracks, ${c.starred} starred">
-          <i style="width:${bar.toFixed(1)}%"></i>
-          <b style="width:${head.toFixed(1)}%"></b>
-        </div>
-        <div class="rate${thin ? " thin" : ""}">${
-          thin ? `${c.starred}/${c.tracks}`
-               : (c.star_rate * 100).toFixed(0) + "%"}</div>
-      </div>`;
-  }).join("");
+  $("matrix").innerHTML = top.map(c => `
+    <div class="mrow">
+      <div class="mname" title="${esc(c.name)}">${esc(c.name)}</div>
+      <div class="meter" style="--h:${c.hue}" role="img"
+           aria-label="${esc(c.name)}: ${c.starred} starred of ${c.tracks} tracks">
+        <i style="--w:${(c.tracks / widest).toFixed(3)}"></i>
+        <b style="--w:${(c.starred / widest).toFixed(3)}"></b>
+      </div>
+      <div class="mrate${c.tracks < MIN ? " thin" : ""}">${
+        c.tracks < MIN ? `${c.starred}/${c.tracks}` : Math.round(c.star_rate * 100) + "%"}</div>
+    </div>`).join("");
 
-  const thinCount = ranked.filter(c => c.tracks < MIN).length;
-  $("signal-note").textContent = thinCount
-    ? `Channels under ${MIN} tracks show raw counts instead of a rate — too small a sample to rank on.`
-    : `Star rate across ${ranked.length} channels with tracks logged.`;
+  $("signal-note").textContent = ready.length
+    ? `Channels under ${MIN} tracks show raw counts, not a rate — too small a sample to rank on.`
+    : `Ranked by volume. No channel has reached ${MIN} tracks yet, so a star rate would not mean anything.`;
 }
 
 async function loadDecay() {
-  const data = await fetch(`/api/timeline?days=${state.days}`)
-    .then(r => r.json()).catch(() => null);
+  const data = await fetch(`/api/timeline?days=${state.days}`).then(r => r.json()).catch(() => null);
   if (!data) return;
+  const s = data.series;
+  const peak = Math.max(1, ...s.map(d => d.new_tracks));
+  const active = s.filter(d => d.new_tracks > 0).length;
 
-  const series = data.series;
-  const peak = Math.max(1, ...series.map(d => d.new_tracks));
+  $("days").innerHTML = s.map((d, i) => d.new_tracks
+    ? `<span class="day" style="height:${(d.new_tracks / peak * 100).toFixed(1)}%;
+        animation-delay:${Math.min(i * 8, 400)}ms" title="${d.day}: ${d.new_tracks} new"></span>`
+    : `<span class="day void" title="${d.day}: none"></span>`).join("");
+  if (!REDUCED) $("days").classList.add("in");
 
-  $("decay").innerHTML = series.map(d => {
-    const h = (d.new_tracks / peak) * 100;
-    return `<span class="day${d.new_tracks ? "" : " none"}"
-      style="height:${Math.max(1.5, h).toFixed(1)}%"
-      title="${d.day}: ${d.new_tracks} new"></span>`;
-  }).join("");
+  const W = 1000, H = 100, win = 7;
+  const smooth = s.map((_, i) => {
+    const a = s.slice(Math.max(0, i - win + 1), i + 1);
+    return a.reduce((t, d) => t + d.new_tracks, 0) / a.length;
+  });
+  const pts = smooth.map((v, i) => [
+    s.length > 1 ? (i / (s.length - 1)) * W : 0, H - (v / peak) * H]);
+  $("curve").setAttribute("viewBox", `0 0 ${W} ${H}`);
+  $("curve").innerHTML = active > 1
+    ? `<path class="${REDUCED ? "" : "in"}" d="${
+        pts.map((p, i) => (i ? "L" : "M") + p[0].toFixed(1) + " " + p[1].toFixed(1)).join(" ")}"/>`
+    : "";
 
-  $("decay-from").textContent = series[0].day.slice(5);
-  $("decay-to").textContent = series[series.length - 1].day.slice(5);
+  $("ax-from").textContent = s[0].day;
+  $("ax-to").textContent = s[s.length - 1].day;
 
-  /* The decay answer, stated rather than left to the eye: mean new tracks
-     per day over the first third of the window versus the last third. */
-  const third = Math.max(1, Math.floor(series.length / 3));
-  const mean = a => a.reduce((s, d) => s + d.new_tracks, 0) / a.length;
-  const early = mean(series.slice(0, third));
-  const late = mean(series.slice(-third));
-  const total = series.reduce((s, d) => s + d.new_tracks, 0);
+  const total = s.reduce((t, d) => t + d.new_tracks, 0);
+  const v = $("verdict");
 
+  /* A decay figure needs history on both sides of the window. With one or
+     two active days the comparison is arithmetic on nothing, and it reads
+     as "discovery accelerating" when the truth is "we just started". */
+  const NEED = 6;
   if (!total) {
-    $("decay-verdict").textContent = "no data yet";
+    v.className = "verdict none"; v.textContent = "no data yet";
     $("decay-note").textContent =
-      "Once the poller has run for a few days the curve shows how quickly new discoveries dry up.";
+      "Once the poller has run a few days the curve shows how fast new discoveries dry up.";
+    return;
+  }
+  if (active < NEED) {
+    v.className = "verdict none";
+    v.textContent = `day ${active} of ${NEED}`;
+    $("decay-note").textContent =
+      `${total.toLocaleString()} tracks logged across ${active} day${active > 1 ? "s" : ""}. ` +
+      `The decay rate needs ${NEED} days of history before it means anything.`;
     return;
   }
 
+  v.className = "verdict";
+  const third = Math.max(1, Math.floor(s.length / 3));
+  const mean = a => a.reduce((t, d) => t + d.new_tracks, 0) / a.length;
+  const early = mean(s.slice(0, third)), late = mean(s.slice(-third));
   const pct = early > 0 ? Math.round((1 - late / early) * 100) : 0;
-  $("decay-verdict").innerHTML =
-    `${early.toFixed(1)}<span>/day</span> → ${late.toFixed(1)}<span>/day</span>`;
+  v.innerHTML = `${early.toFixed(1)}<u>/day</u> → ${late.toFixed(1)}<u>/day</u>`;
   $("decay-note").textContent = early <= 0
-    ? `${total} new tracks over ${series.length} days.`
+    ? `${total} new tracks over ${active} active days.`
     : pct > 5 ? `Down ${pct}% from the first ${third} days to the last ${third}. ${total} new tracks in the window.`
     : pct < -5 ? `Up ${Math.abs(pct)}% — discovery is still accelerating. ${total} new tracks in the window.`
-    : `Holding steady. ${total} new tracks over ${series.length} days.`;
+    : `Holding steady. ${total} new tracks over ${s.length} days.`;
 }
 
-/* ------------------------------------------------------------------- wiring */
+/* ------------------------------------------------------------------ wiring */
 
-function bindFilters() {
+function wire() {
   $("q").value = state.q;
   $("sort").value = state.sort;
+
   for (const [id, key] of [["f-starred", "starred"], ["f-unowned", "unowned"],
                            ["f-hidden", "include_hidden"]]) {
     $(id).setAttribute("aria-pressed", String(state[key]));
@@ -947,56 +855,46 @@ function bindFilters() {
     });
   }
 
-  let debounce;
+  let t;
   $("q").addEventListener("input", e => {
-    clearTimeout(debounce);
-    debounce = setTimeout(() => { state.q = e.target.value.trim(); reload(); }, 220);
+    clearTimeout(t);
+    t = setTimeout(() => { state.q = e.target.value.trim(); reload(); }, 220);
   });
-  $("channel").addEventListener("change", e => {
-    state.channel = e.target.value; reload();
-  });
+  $("channel").addEventListener("change", e => { state.channel = e.target.value; reload(); });
   $("sort").addEventListener("change", e => {
     state.sort = e.target.value;
-    state.direction = (state.sort === "artist" || state.sort === "title")
-      ? "asc" : "desc";
+    state.direction = (state.sort === "artist" || state.sort === "title") ? "asc" : "desc";
     reload();
   });
 
   $("list").addEventListener("click", e => {
-    const btn = e.target.closest(".mark");
-    if (btn) toggle(btn, btn.closest(".row"));
+    const b = e.target.closest(".mark");
+    if (b) toggle(b, b.closest(".row"));
+  });
+
+  const sig = $("signal"), sigBtn = $("sig-toggle");
+  const wide = matchMedia("(min-width: 901px)").matches;
+  sig.classList.toggle("open", wide);
+  sigBtn.setAttribute("aria-expanded", String(wide));
+  sigBtn.addEventListener("click", () => {
+    const open = sig.classList.toggle("open");
+    sigBtn.setAttribute("aria-expanded", String(open));
   });
 
   $("more").addEventListener("click", () => load(true));
-
-  const bridge = $("bridge"), head = $("bridge-toggle");
-  $("caret").innerHTML = ICON.caret;
-  // On a phone the panel would fill the screen before a single track,
-  // so scanning wins there and the panel starts closed.
-  const wide = window.matchMedia("(min-width: 861px)").matches;
-  bridge.toggleAttribute("open-panel", wide);
-  head.setAttribute("aria-expanded", String(wide));
-  head.addEventListener("click", () => {
-    const open = bridge.hasAttribute("open-panel");
-    bridge.toggleAttribute("open-panel", !open);
-    head.setAttribute("aria-expanded", String(!open));
-    if (!open) loadDecay();
-  });
-
-  // Infinite scroll, with the button kept as the keyboard-reachable path.
-  const sentinel = $("more");
-  new IntersectionObserver(entries => {
-    if (entries[0].isIntersecting && !exhausted && !loading) load(true);
-  }, { rootMargin: "600px" }).observe(sentinel);
+  new IntersectionObserver(es => {
+    if (es[0].isIntersecting && !exhausted && !loading) load(true);
+  }, { rootMargin: "700px" }).observe($("more"));
 }
 
 (async function init() {
   readUrl();
-  bindFilters();
-  await loadSignal();      // needed before the first render: builds the slots
+  wire();
+  await loadSignal();
   await load(false);
   loadDecay();
   loadReadout();
-  setInterval(loadReadout, 30000);
+  setInterval(loadReadout, 20000);      // also the arrivals check
+  setInterval(loadSignal, 300000);
 })();
 </script>

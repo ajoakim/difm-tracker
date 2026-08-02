@@ -294,3 +294,34 @@ def test_tracks_report_their_hidden_state(client, tmp_path):
 def test_unknown_track_flag_is_404(client):
     r = client.post("/api/tracks/nope|nope|/starred", json={"value": True})
     assert r.status_code == 404
+
+
+def test_track_channels_carry_a_display_name(client, tmp_path):
+    """The row shows the channel in text — the bars alone are not decodable
+    on touch, and a channel outside the coded slots has no bar at all."""
+    _seed(str(tmp_path / "api.db"), n=1, channel="trance")
+    ch = client.get("/api/tracks").json()["items"][0]["channels"][0]
+    assert ch["key"] == "trance"
+    assert ch["name"] == "Trance"
+    assert isinstance(ch["hue"], int)
+
+
+def test_unknown_channel_falls_back_to_its_key(client, tmp_path):
+    path = str(tmp_path / "api.db")
+    with db.connect(path) as conn:
+        db.record_play(conn, parse("Orphan - Song"), "not-in-channels", _stamp(0))
+    ch = client.get("/api/tracks").json()["items"][0]["channels"][0]
+    assert ch["name"] == "not-in-channels"
+
+
+def test_new_today_never_exceeds_the_visible_track_count(client, tmp_path):
+    """They are shown side by side in the header; a hidden track counted in
+    one and not the other reads as a bug."""
+    path = str(tmp_path / "api.db")
+    _seed(path, n=5, day_offset=0)
+    key = client.get("/api/tracks").json()["items"][0]["key"]
+    client.post(f"/api/tracks/{key}/hidden", json={"value": True})
+
+    body = client.get("/api/stats").json()
+    assert body["new_today"] <= body["tracks"]
+    assert body["tracks"] == 4 and body["new_today"] == 4

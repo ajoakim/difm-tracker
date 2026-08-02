@@ -330,3 +330,82 @@ def test_json_formatter_promotes_extra_fields():
     assert payload["channel"] == "trance"
     assert payload["track_key"] == "a|b|"
     assert payload["ts"].startswith("20")
+
+
+# --------------------------------------------------------------------------
+# Schema migration
+# --------------------------------------------------------------------------
+
+def test_init_adds_art_columns_to_a_pre_existing_database(tmp_path):
+    """CREATE TABLE IF NOT EXISTS is a no-op on a live log, so new columns
+    only arrive if init migrates them."""
+    p = str(tmp_path / "old.db")
+    legacy = """
+    CREATE TABLE tracks (
+        track_key TEXT PRIMARY KEY, artist TEXT NOT NULL, title TEXT NOT NULL,
+        mix TEXT NOT NULL DEFAULT '', featuring TEXT NOT NULL DEFAULT '',
+        label TEXT NOT NULL DEFAULT '', search_query TEXT NOT NULL DEFAULT '',
+        first_seen TEXT NOT NULL, last_seen TEXT NOT NULL,
+        play_count INTEGER NOT NULL DEFAULT 0, starred INTEGER NOT NULL DEFAULT 0,
+        owned INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0);
+    """
+    conn = sqlite3.connect(p)
+    conn.executescript(legacy)
+    conn.execute("INSERT INTO tracks (track_key, artist, title, first_seen, last_seen)"
+                 " VALUES ('a|b|', 'A', 'B', '2026-01-01T00:00:00+00:00',"
+                 " '2026-01-01T00:00:00+00:00')")
+    conn.commit(); conn.close()
+
+    db.init(p)
+
+    with db.connect(p) as c:
+        cols = {r["name"] for r in c.execute("PRAGMA table_info(tracks)")}
+        assert {"art_url", "release"} <= cols
+        row = c.execute("SELECT art_url, release FROM tracks").fetchone()
+        assert row["art_url"] == "" and row["release"] == ""
+
+
+def test_init_migration_is_idempotent(path):
+    db.init(path)
+    db.init(path)
+    with db.connect(path) as c:
+        cols = [r["name"] for r in c.execute("PRAGMA table_info(tracks)")]
+    assert cols.count("art_url") == 1
+
+
+def test_art_is_stored_and_backfilled_without_overwriting(path):
+    parsed = parse("Artist One - Song One")
+    with db.connect(path) as conn:
+        # First sighting on a channel that sent no art.
+        db.record_play(conn, parsed, "trance", _stamp(2), art_url="", release="")
+        # Later sighting that does carry it.
+        db.record_play(conn, parsed, "house", _stamp(1),
+                       art_url="https://cdn/x.jpg", release="An Album")
+        row = conn.execute("SELECT art_url, release FROM tracks").fetchone()
+        assert row["art_url"] == "https://cdn/x.jpg"
+        assert row["release"] == "An Album"
+
+        # A later empty payload must not wipe it.
+        db.record_play(conn, parsed, "house", _stamp(0), art_url="", release="")
+        row = conn.execute("SELECT art_url, release FROM tracks").fetchone()
+        assert row["art_url"] == "https://cdn/x.jpg"
+
+
+def test_api_returns_a_sized_art_url(path, monkeypatch):
+    monkeypatch.setattr(app_module, "DB_PATH", path)
+    with db.connect(path) as conn:
+        db.record_play(conn, parse("Art Artist - Art Song"), "trance", _stamp(0),
+                       art_url="https://cdn/y.jpg", release="Album Y")
+    with TestClient(app_module.app) as c:
+        item = c.get("/api/tracks").json()["items"][0]
+    assert item["art"] == "https://cdn/y.jpg?size=96x96"
+    assert item["release"] == "Album Y"
+
+
+def test_api_returns_empty_art_when_none_stored(path, monkeypatch):
+    monkeypatch.setattr(app_module, "DB_PATH", path)
+    with db.connect(path) as conn:
+        db.record_play(conn, parse("No Art - No Song"), "trance", _stamp(0))
+    with TestClient(app_module.app) as c:
+        item = c.get("/api/tracks").json()["items"][0]
+    assert item["art"] == ""
