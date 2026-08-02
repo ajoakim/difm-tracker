@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import db
+from . import db, ytmusic
 from .logging_config import configure
 
 DB_PATH = os.environ.get("DIFM_DB", "data/tracker.db")
@@ -165,11 +165,13 @@ def tracks(
     clause = f"WHERE {' AND '.join(where)}" if where else ""
 
     sql = f"""
-        SELECT t.*,
+        SELECT t.*, m.video_id AS m_video, m.verdict AS m_verdict,
+               m.confidence AS m_conf, m.title AS m_title, m.artist AS m_artist,
                (SELECT GROUP_CONCAT(DISTINCT p.channel_key)
                   FROM play_totals p
                  WHERE p.track_key = t.track_key) AS channels
           FROM tracks t
+          LEFT JOIN matches m ON m.track_key = t.track_key
           {clause}
       ORDER BY {_query(sort, direction)}
          LIMIT ? OFFSET ?
@@ -214,6 +216,14 @@ def tracks(
             "starred": bool(r["starred"]),
             "owned": bool(r["owned"]),
             "hidden": bool(r["hidden"]),
+            "match": ({
+                "video_id": r["m_video"],
+                "url": ytmusic.WATCH + r["m_video"] if r["m_video"] else "",
+                "verdict": r["m_verdict"],
+                "confidence": r["m_conf"],
+                "title": r["m_title"],
+                "artist": r["m_artist"],
+            } if r["m_verdict"] else None),
             "channels": [
                 {"key": c,
                  "hue": chan.get(c, (0, c))[0],
@@ -227,6 +237,66 @@ def tracks(
         "next_cursor": next_cursor,
         "has_more": has_more,
     }
+
+
+class Pin(BaseModel):
+    video_id: str
+
+
+def _track_for_match(conn, key: str) -> dict:
+    row = conn.execute(
+        """SELECT track_key, artist, title, mix, release, duration_s,
+                  search_query FROM tracks WHERE track_key = ?""", (key,)
+    ).fetchone()
+    if not row:
+        raise HTTPException(404, "No track with that key")
+    return dict(row)
+
+
+@app.post("/api/tracks/{key:path}/match")
+def match(key: str, refresh: bool = False):
+    """Resolve one track to a YouTube Music entry, on request.
+
+    Deliberately not run by the poller: the log grows by hundreds of tracks
+    a day and no catalogue lookup should run at that rate unasked. One
+    click, one lookup, cached from then on.
+
+    Metadata only — this returns an id and a URL, never audio.
+    """
+    with db.connect(DB_PATH) as conn:
+        track = _track_for_match(conn, key)
+        if not refresh:
+            cached = ytmusic.load(conn, key)
+            if cached:
+                return cached
+
+        result = ytmusic.Resolver().resolve(track)
+        # An unavailable provider is not worth caching — the next click
+        # should try again rather than replay the failure.
+        if result.get("verdict") != "unavailable":
+            ytmusic.store(conn, key, result, db.now())
+        return {**result, "cached": False}
+
+
+@app.post("/api/tracks/{key:path}/match/pin")
+def pin_match(key: str, body: Pin):
+    """Accept one of the alternatives as the answer for this track."""
+    with db.connect(DB_PATH) as conn:
+        _track_for_match(conn, key)
+        current = ytmusic.load(conn, key)
+        if not current:
+            raise HTTPException(409, "Resolve the track before pinning a result")
+
+        pool = [current, *current.get("candidates", [])]
+        chosen = next((c for c in pool if c.get("video_id") == body.video_id), None)
+        if chosen is None:
+            raise HTTPException(404, "That result is not among the candidates")
+
+        others = [c for c in pool if c.get("video_id") != body.video_id]
+        ytmusic.store(conn, key, {**chosen, "verdict": "pinned",
+                                  "candidates": others}, db.now(), pinned=True)
+        return {**chosen, "verdict": "pinned", "pinned": True,
+                "candidates": others, "cached": False}
 
 
 @app.get("/api/channels")

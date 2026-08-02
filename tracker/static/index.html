@@ -166,6 +166,67 @@ select {
   text-transform: uppercase; text-decoration: none; }
 .links a:hover { color: var(--ink); }
 
+/* ------------------------------------------------------------- find on YT */
+
+function foundHtml(m) {
+  const pct = m.confidence != null ? ` ${Math.round(m.confidence * 100)}%` : "";
+  if (!m.video_id) {
+    return `<span class="badge tip-left ${esc(m.verdict)}"`
+      + ` data-tip="${esc(VERDICT_TIP[m.verdict] || "")}">${esc(m.verdict)}</span>`
+      + `<a href="${esc(m.search_url || m.url)}" target="_blank" rel="noreferrer">search manually</a>`;
+  }
+  const alts = (m.candidates || []).filter(c => c.video_id).slice(0, 3);
+  const why = (m.reasons || []).join(" · ");
+  return `<span class="badge tip-left ${esc(m.verdict)}" data-tip="${
+      esc((VERDICT_TIP[m.verdict] || "") + (why ? "  (" + why + ")" : ""))}">`
+    + `${esc(m.verdict)}${esc(pct)}</span>`
+    + `<a href="${esc(m.url)}" target="_blank" rel="noreferrer">`
+    + `${esc(m.artist || "")} — ${esc(m.title || "open")}</a>`
+    + (alts.length && m.verdict !== "pinned"
+        ? `<div class="alts">` + alts.map(c =>
+            `<button class="alt" data-pin="${esc(c.video_id)}">not it? ${
+              esc(c.artist)} — ${esc(c.title)} (${Math.round(c.confidence * 100)}%)</button>`
+          ).join("") + `</div>`
+        : "");
+}
+
+/* One click, one lookup, cached from then on. Nothing here runs on its own:
+   the log grows by hundreds of tracks a day and a catalogue should never be
+   queried at that rate unasked. */
+async function find(btn, row) {
+  const box = row.querySelector(".found");
+  if (btn.getAttribute("aria-busy") === "true") return;
+  btn.setAttribute("aria-busy", "true");
+  box.textContent = "searching…";
+  try {
+    const res = await fetch(
+      `/api/tracks/${encodeURIComponent(row.dataset.key)}/match`, { method: "POST" });
+    if (!res.ok) throw new Error(res.status);
+    const m = await res.json();
+    box.innerHTML = foundHtml(m);
+    $("live").textContent = `Match ${m.verdict}: ${m.artist || ""} ${m.title || ""}`.trim();
+  } catch (e) {
+    box.innerHTML = `<span class="badge weak">error</span>`
+      + `<button class="alt" data-retry="1">Lookup failed. Try again</button>`;
+  } finally {
+    btn.removeAttribute("aria-busy");
+  }
+}
+
+async function pin(videoId, row) {
+  const box = row.querySelector(".found");
+  try {
+    const res = await fetch(
+      `/api/tracks/${encodeURIComponent(row.dataset.key)}/match/pin`,
+      { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ video_id: videoId }) });
+    if (!res.ok) throw new Error(res.status);
+    box.innerHTML = foundHtml(await res.json());
+  } catch (e) {
+    $("live").textContent = "That did not save. Try again.";
+  }
+}
+
 /* ------------------------------------------------------------------ signal */
 
 .signal { display: grid; grid-template-columns: minmax(0,1.1fr) minmax(0,1fr);
@@ -302,6 +363,66 @@ select {
 .meta em { font-style: normal; padding: 0 6px; opacity: 0.55; }
 .meta .new { color: var(--ink); font-weight: 700; }
 .meta .ch { color: var(--ink-dim); }
+
+/* The resolved link lives inside the row, under the metadata, so it never
+   changes the row's height until there is something to say. */
+.found:empty { display: none; }
+.found {
+  margin-top: 3px; font-size: 10px; letter-spacing: 0.08em;
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.found a { color: var(--ink); text-decoration: none; border-bottom: 1px solid var(--rule); }
+.found a:hover { border-bottom-color: var(--ink); }
+.badge {
+  text-transform: uppercase; letter-spacing: 0.14em; padding: 1px 5px;
+  border: 1px solid var(--rule); color: var(--ink-faint);
+}
+.badge.strong { color: oklch(0.78 0.16 152); border-color: oklch(0.5 0.09 152); }
+.badge.likely { color: oklch(0.82 0.15 85);  border-color: oklch(0.5 0.09 85); }
+.badge.weak, .badge.none, .badge.unavailable { color: oklch(0.75 0.15 35);
+  border-color: oklch(0.5 0.10 35); }
+.badge.pinned { color: var(--ink); border-color: var(--ink-faint); }
+.alts { display: flex; flex-direction: column; gap: 3px; width: 100%; margin-top: 3px; }
+.alt { text-align: left; cursor: pointer; color: var(--ink-dim); font-size: 10px;
+  padding: 2px 0; }
+.alt:hover { color: var(--ink); }
+.mark.find[aria-busy="true"] { opacity: 0.4; }
+
+/* Tooltips. The native title= attribute waits about a second, cannot be
+   styled, and never appears for a keyboard user — so it is replaced. Shown
+   on hover AND focus, because the marks are reachable by Tab. */
+[data-tip] { position: relative; }
+[data-tip]::after {
+  content: attr(data-tip);
+  position: absolute; z-index: 50;
+  top: calc(100% + 7px); right: 0;
+  padding: 6px 9px; max-width: 230px; width: max-content;
+  background: var(--ink); color: var(--ground);
+  font-size: 10px; letter-spacing: 0.08em; line-height: 1.4;
+  text-transform: none; text-align: left;
+  border-radius: 2px; pointer-events: none;
+  opacity: 0; visibility: hidden;
+  transform: translateY(-3px);
+}
+[data-tip]::before {
+  content: ""; position: absolute; z-index: 51;
+  top: calc(100% + 2px); right: 8px;
+  border: 5px solid transparent; border-bottom-color: var(--ink);
+  pointer-events: none; opacity: 0; visibility: hidden;
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-tip]::after, [data-tip]::before {
+    transition: opacity 110ms var(--ease), transform 110ms var(--ease),
+                visibility 110ms;
+  }
+}
+[data-tip]:hover::after, [data-tip]:focus-visible::after,
+[data-tip]:hover::before, [data-tip]:focus-visible::before {
+  opacity: 1; visibility: visible; transform: none;
+}
+/* Near the left edge the tooltip would run off screen, so those open right. */
+[data-tip].tip-left::after { right: auto; left: 0; }
+[data-tip].tip-left::before { right: auto; left: 8px; }
 
 .marks { display: flex; gap: 5px; }
 .mark { width: 24px; height: 24px; display: grid; place-items: center;
@@ -446,10 +567,32 @@ const esc = s => String(s ?? "").replace(/[&<>"]/g,
   c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 const svg = d => `<svg viewBox="0 0 16 16" aria-hidden="true">${d}</svg>`;
+/* Written out rather than implied by a glyph: the icons alone do not say
+   what they do, and these are the only explanation the page offers. */
+const TIP = {
+  starred: on => on ? "Starred — click to unstar"
+                    : "Star — mark this as one to keep",
+  owned:   on => on ? "Marked as owned — click to unmark"
+                    : "Own — you already have this track",
+  hidden:  on => on ? "Hidden — click to bring it back"
+                    : "Hide — drop this from the log view",
+  find:    "Find on YouTube Music — one lookup, then cached",
+};
+
+const VERDICT_TIP = {
+  strong: "Artist, title and duration all agree. Safe to trust.",
+  likely: "Close, but something disagrees — check before trusting it.",
+  weak:   "Poor agreement. Probably the wrong recording.",
+  none:   "Nothing found for this search.",
+  pinned: "You chose this result yourself.",
+  unavailable: "The lookup service did not answer. Try again, or search by hand.",
+};
+
 const ICON = {
   star: svg('<path d="M8 1.9l1.83 3.9 4.17.58-3.04 2.9.76 4.16L8 11.47 4.28 13.44l.76-4.16L2 6.38l4.17-.58z"/>'),
   own:  svg('<path d="M8 2.1L13.9 8 8 13.9 2.1 8z"/>'),
   hide: svg('<path d="M3.8 3.8l8.4 8.4M12.2 3.8l-8.4 8.4" stroke-linecap="round"/>'),
+  link: svg('<path d="M6.6 9.4a2.6 2.6 0 0 0 3.7 0l2.3-2.3a2.6 2.6 0 0 0-3.7-3.7l-.9.9M9.4 6.6a2.6 2.6 0 0 0-3.7 0L3.4 8.9a2.6 2.6 0 0 0 3.7 3.7l.9-.9" stroke-linecap="round"/>'),
 };
 
 const DEFAULTS = {
@@ -534,7 +677,8 @@ function buildSlots(channels) {
   lg.hidden = !slots.length;
   lg.innerHTML = `<span class="micro">Bars</span>` + slots.map(c =>
     `<button class="lg" style="--h:${c.hue}" data-key="${esc(c.key)}"
-       title="Filter to ${esc(c.name)}"><i></i>${esc(c.name)}</button>`).join("");
+       data-tip="${esc(c.name)} — ${c.tracks} track${c.tracks === 1 ? "" : "s"}. Click to filter.">`
+    + `<i></i>${esc(c.name)}</button>`).join("");
   lg.querySelectorAll(".lg").forEach(b => b.addEventListener("click", () => {
     state.channel = state.channel === b.dataset.key ? "" : b.dataset.key;
     $("channel").value = state.channel; reload();
@@ -586,6 +730,7 @@ function rowHtml(t, fresh) {
   if (t.label) bits.push(esc(t.label));
   bits.push(t.plays === 1 ? "1 play" : t.plays + " plays");
   bits.push(ago(t.first_seen));
+  const found = t.match && t.match.video_id ? t.match : null;
 
   const h = t.channels.length ? t.channels[0].hue : 0;
   const img = t.art
@@ -601,14 +746,20 @@ function rowHtml(t, fresh) {
     <div class="meat">
       <div class="title"><span class="who">${esc(t.artist)}</span><span class="sl">/</span>${esc(t.title)}</div>
       <div class="meta">${bits.join("<em>·</em>")}</div>
+      <div class="found">${found ? foundHtml(found) : ""}</div>
     </div>
     <div class="marks">
+      <button class="mark find" data-find="1" aria-label="Find on YouTube Music"
+        data-tip="${esc(TIP.find)}">${ICON.link}</button>
       <button class="mark" data-f="starred" aria-pressed="${!!t.starred}"
-        aria-label="Star ${esc(t.artist)} — ${esc(t.title)}" title="Star">${ICON.star}</button>
+        aria-label="Star ${esc(t.artist)} — ${esc(t.title)}"
+        data-tip="${esc(TIP.starred(!!t.starred))}">${ICON.star}</button>
       <button class="mark" data-f="owned" aria-pressed="${!!t.owned}"
-        aria-label="Mark owned" title="Own">${ICON.own}</button>
+        aria-label="Mark owned"
+        data-tip="${esc(TIP.owned(!!t.owned))}">${ICON.own}</button>
       <button class="mark" data-f="hidden" aria-pressed="${!!t.hidden}"
-        aria-label="${t.hidden ? "Unhide" : "Hide"}" title="${t.hidden ? "Unhide" : "Hide"}">${ICON.hide}</button>
+        aria-label="${t.hidden ? "Unhide" : "Hide"}"
+        data-tip="${esc(TIP.hidden(!!t.hidden))}">${ICON.hide}</button>
     </div>
   </li>`;
 }
@@ -715,6 +866,7 @@ async function toggle(btn, row) {
   btn.setAttribute("aria-pressed", String(next));
   if (f === "starred") row.classList.toggle("starred", next);
   if (f === "hidden") row.classList.toggle("dim", next);
+  if (TIP[f]) btn.setAttribute("data-tip", TIP[f](next));
   try {
     const res = await fetch(`/api/tracks/${encodeURIComponent(row.dataset.key)}/${f}`, {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -726,6 +878,68 @@ async function toggle(btn, row) {
     btn.setAttribute("aria-pressed", String(!next));
     if (f === "starred") row.classList.toggle("starred", !next);
     if (f === "hidden") row.classList.toggle("dim", !next);
+    if (TIP[f]) btn.setAttribute("data-tip", TIP[f](!next));
+    $("live").textContent = "That did not save. Try again.";
+  }
+}
+
+/* ------------------------------------------------------------- find on YT */
+
+function foundHtml(m) {
+  const pct = m.confidence != null ? ` ${Math.round(m.confidence * 100)}%` : "";
+  if (!m.video_id) {
+    return `<span class="badge tip-left ${esc(m.verdict)}"`
+      + ` data-tip="${esc(VERDICT_TIP[m.verdict] || "")}">${esc(m.verdict)}</span>`
+      + `<a href="${esc(m.search_url || m.url)}" target="_blank" rel="noreferrer">search manually</a>`;
+  }
+  const alts = (m.candidates || []).filter(c => c.video_id).slice(0, 3);
+  const why = (m.reasons || []).join(" · ");
+  return `<span class="badge tip-left ${esc(m.verdict)}" data-tip="${
+      esc((VERDICT_TIP[m.verdict] || "") + (why ? "  (" + why + ")" : ""))}">`
+    + `${esc(m.verdict)}${esc(pct)}</span>`
+    + `<a href="${esc(m.url)}" target="_blank" rel="noreferrer">`
+    + `${esc(m.artist || "")} — ${esc(m.title || "open")}</a>`
+    + (alts.length && m.verdict !== "pinned"
+        ? `<div class="alts">` + alts.map(c =>
+            `<button class="alt" data-pin="${esc(c.video_id)}">not it? ${
+              esc(c.artist)} — ${esc(c.title)} (${Math.round(c.confidence * 100)}%)</button>`
+          ).join("") + `</div>`
+        : "");
+}
+
+/* One click, one lookup, cached from then on. Nothing here runs on its own:
+   the log grows by hundreds of tracks a day and a catalogue should never be
+   queried at that rate unasked. */
+async function find(btn, row) {
+  const box = row.querySelector(".found");
+  if (btn.getAttribute("aria-busy") === "true") return;
+  btn.setAttribute("aria-busy", "true");
+  box.textContent = "searching…";
+  try {
+    const res = await fetch(
+      `/api/tracks/${encodeURIComponent(row.dataset.key)}/match`, { method: "POST" });
+    if (!res.ok) throw new Error(res.status);
+    const m = await res.json();
+    box.innerHTML = foundHtml(m);
+    $("live").textContent = `Match ${m.verdict}: ${m.artist || ""} ${m.title || ""}`.trim();
+  } catch (e) {
+    box.innerHTML = `<span class="badge weak">error</span>`
+      + `<button class="alt" data-retry="1">Lookup failed. Try again</button>`;
+  } finally {
+    btn.removeAttribute("aria-busy");
+  }
+}
+
+async function pin(videoId, row) {
+  const box = row.querySelector(".found");
+  try {
+    const res = await fetch(
+      `/api/tracks/${encodeURIComponent(row.dataset.key)}/match/pin`,
+      { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ video_id: videoId }) });
+    if (!res.ok) throw new Error(res.status);
+    box.innerHTML = foundHtml(await res.json());
+  } catch (e) {
     $("live").textContent = "That did not save. Try again.";
   }
 }
@@ -868,8 +1082,15 @@ function wire() {
   });
 
   $("list").addEventListener("click", e => {
+    const row = e.target.closest(".row");
+    if (!row) return;
+    const alt = e.target.closest("[data-pin]");
+    if (alt) return pin(alt.dataset.pin, row);
+    if (e.target.closest("[data-retry]")) return find(row.querySelector(".find"), row);
     const b = e.target.closest(".mark");
-    if (b) toggle(b, b.closest(".row"));
+    if (!b) return;
+    if (b.dataset.find) return find(b, row);
+    toggle(b, row);
   });
 
   const sig = $("signal"), sigBtn = $("sig-toggle");

@@ -133,6 +133,23 @@ def extract_strings(item: dict) -> tuple[str, str, str]:
     return raw, artist, title
 
 
+def extract_duration(item: dict) -> int:
+    """Track length in seconds, or 0.
+
+    This is the single best confirmation signal when matching against an
+    external catalogue: artist and title are guesswork, artist and title
+    plus a duration inside a few seconds is near-certain.
+    """
+    for field in ("duration", "length"):
+        try:
+            n = int(item.get(field) or 0)
+        except (TypeError, ValueError):
+            continue
+        if 0 < n < 24 * 3600:
+            return n
+    return 0
+
+
 def extract_art(item: dict) -> tuple[str, str]:
     """Return (art_url, release) — cover art and the album it came from.
 

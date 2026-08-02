@@ -24,6 +24,7 @@ CREATE TABLE IF NOT EXISTS tracks (
     search_query TEXT NOT NULL DEFAULT '',
     art_url      TEXT NOT NULL DEFAULT '',
     release      TEXT NOT NULL DEFAULT '',
+    duration_s   INTEGER NOT NULL DEFAULT 0,
     first_seen   TEXT NOT NULL,
     last_seen    TEXT NOT NULL,
     play_count   INTEGER NOT NULL DEFAULT 0,
@@ -72,6 +73,23 @@ CREATE VIEW IF NOT EXISTS play_totals AS
     SELECT track_key, channel_key, day, n
       FROM play_daily;
 
+-- Resolved external links, one row per track. Cached because every lookup
+-- is a network call the user paid for with a click.
+CREATE TABLE IF NOT EXISTS matches (
+    track_key   TEXT PRIMARY KEY REFERENCES tracks(track_key),
+    provider    TEXT NOT NULL DEFAULT 'ytmusic',
+    video_id    TEXT NOT NULL DEFAULT '',
+    title       TEXT NOT NULL DEFAULT '',
+    artist      TEXT NOT NULL DEFAULT '',
+    album       TEXT NOT NULL DEFAULT '',
+    duration_s  INTEGER NOT NULL DEFAULT 0,
+    confidence  REAL NOT NULL DEFAULT 0,
+    verdict     TEXT NOT NULL DEFAULT '',
+    candidates  TEXT NOT NULL DEFAULT '',
+    pinned      INTEGER NOT NULL DEFAULT 0,
+    matched_at  TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -109,6 +127,7 @@ def connect(path: str | Path):
 _MIGRATIONS = (
     ("tracks", "art_url", "TEXT NOT NULL DEFAULT ''"),
     ("tracks", "release", "TEXT NOT NULL DEFAULT ''"),
+    ("tracks", "duration_s", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 
@@ -130,11 +149,12 @@ def upsert_channel(conn, key: str, name: str) -> None:
 
 
 def record_play(conn, parsed, channel_key: str, seen_at: str | None = None,
-                art_url: str = "", release: str = "") -> bool:
+                art_url: str = "", release: str = "", duration_s: int = 0) -> bool:
     """Insert a play. Returns True when this is a track we've never seen."""
     seen_at = seen_at or now()
     row = conn.execute(
-        "SELECT track_key, art_url, release FROM tracks WHERE track_key = ?",
+        "SELECT track_key, art_url, release, duration_s FROM tracks"
+        " WHERE track_key = ?",
         (parsed.key,),
     ).fetchone()
     is_new = row is None
@@ -143,11 +163,11 @@ def record_play(conn, parsed, channel_key: str, seen_at: str | None = None,
         conn.execute(
             """INSERT INTO tracks
                (track_key, artist, title, mix, featuring, label, search_query,
-                art_url, release, first_seen, last_seen, play_count)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)""",
+                art_url, release, duration_s, first_seen, last_seen, play_count)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)""",
             (parsed.key, parsed.artist, parsed.title, parsed.mix,
              parsed.featuring, parsed.label, parsed.search_query,
-             art_url, release, seen_at, seen_at),
+             art_url, release, duration_s, seen_at, seen_at),
         )
     else:
         # Backfill only. A track first heard on a channel that sent no art
@@ -158,6 +178,9 @@ def record_play(conn, parsed, channel_key: str, seen_at: str | None = None,
         if release and not row["release"]:
             conn.execute("UPDATE tracks SET release = ? WHERE track_key = ?",
                          (release, parsed.key))
+        if duration_s and not row["duration_s"]:
+            conn.execute("UPDATE tracks SET duration_s = ? WHERE track_key = ?",
+                         (duration_s, parsed.key))
 
     cur = conn.execute(
         """INSERT OR IGNORE INTO plays (track_key, channel_key, seen_at)
