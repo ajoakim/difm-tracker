@@ -43,6 +43,33 @@ CREATE INDEX IF NOT EXISTS idx_plays_channel ON plays(channel_key);
 CREATE INDEX IF NOT EXISTS idx_plays_seen    ON plays(seen_at);
 CREATE INDEX IF NOT EXISTS idx_tracks_first  ON tracks(first_seen);
 
+-- Rollup target for thinned play rows. One row per (track, channel, day)
+-- instead of one per play. Crucially it keeps the channel_key: the UI's
+-- channel spectrum is built from track/channel pairs, so collapsing plays
+-- down to a per-track count would erase where old discoveries came from.
+CREATE TABLE IF NOT EXISTS play_daily (
+    track_key   TEXT NOT NULL REFERENCES tracks(track_key),
+    channel_key TEXT NOT NULL,
+    day         TEXT NOT NULL,
+    n           INTEGER NOT NULL,
+    PRIMARY KEY (track_key, channel_key, day)
+);
+
+CREATE INDEX IF NOT EXISTS idx_daily_track   ON play_daily(track_key);
+CREATE INDEX IF NOT EXISTS idx_daily_channel ON play_daily(channel_key);
+CREATE INDEX IF NOT EXISTS idx_daily_day     ON play_daily(day);
+
+-- One surface over both storage tiers, so callers never have to know
+-- whether a play is still raw or already rolled up.
+CREATE VIEW IF NOT EXISTS play_totals AS
+    SELECT track_key, channel_key, substr(seen_at, 1, 10) AS day,
+           COUNT(*) AS n
+      FROM plays
+  GROUP BY track_key, channel_key, day
+    UNION ALL
+    SELECT track_key, channel_key, day, n
+      FROM play_daily;
+
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL

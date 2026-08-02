@@ -8,25 +8,70 @@ import csv
 import io
 import json
 import os
-from datetime import date, timedelta
+from contextlib import asynccontextmanager
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Response
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import db
+from .logging_config import configure
 
 DB_PATH = os.environ.get("DIFM_DB", "data/tracker.db")
 STATIC = Path(__file__).parent / "static"
+# A poll is due every DIFM_INTERVAL (60s). Allow several misses before
+# calling it stale, so one slow DI response is not an outage.
+STALE_AFTER = int(os.environ.get("DIFM_STALE_AFTER", "300"))
 
 app = FastAPI(title="DI Log", docs_url=None, redoc_url=None)
 
 
-@app.on_event("startup")
-def _startup() -> None:
+@asynccontextmanager
+async def _lifespan(_: FastAPI):
+    configure()
     db.init(DB_PATH)
+    yield
+
+
+app.router.lifespan_context = _lifespan
+
+
+@app.get("/healthz")
+def healthz(response: Response):
+    """Liveness of the *poller*, not of this process.
+
+    The web container answering requests says nothing about whether metadata
+    is still being collected — a wedged poller is the failure that actually
+    loses data. So health is judged on how long ago `last_poll` was written.
+    Returns 503 when stale so a container healthcheck can act on it.
+    """
+    with db.connect(DB_PATH) as conn:
+        last_poll = db.get_meta(conn, "last_poll")
+        last_rollup = db.get_meta(conn, "last_rollup")
+
+    age = None
+    if last_poll:
+        try:
+            age = (datetime.now(timezone.utc)
+                   - datetime.fromisoformat(last_poll)).total_seconds()
+        except ValueError:
+            age = None
+
+    ok = age is not None and age <= STALE_AFTER
+    if not ok:
+        response.status_code = 503
+    return {
+        "ok": ok,
+        "last_poll": last_poll or None,
+        "last_poll_age_s": round(age) if age is not None else None,
+        "stale_after_s": STALE_AFTER,
+        "last_rollup": last_rollup or None,
+        "reason": None if ok else ("never polled" if not last_poll
+                                   else "poller stale"),
+    }
 
 
 class Flag(BaseModel):
@@ -95,7 +140,7 @@ def tracks(
         params += [f"%{q}%"] * 4
     if channel:
         where.append(
-            "EXISTS (SELECT 1 FROM plays p WHERE p.track_key = t.track_key "
+            "EXISTS (SELECT 1 FROM play_totals p WHERE p.track_key = t.track_key "
             "AND p.channel_key = ?)"
         )
         params.append(channel)
@@ -122,7 +167,8 @@ def tracks(
     sql = f"""
         SELECT t.*,
                (SELECT GROUP_CONCAT(DISTINCT p.channel_key)
-                  FROM plays p WHERE p.track_key = t.track_key) AS channels
+                  FROM play_totals p
+                 WHERE p.track_key = t.track_key) AS channels
           FROM tracks t
           {clause}
       ORDER BY {_query(sort, direction)}
@@ -179,7 +225,7 @@ def channels():
     with db.connect(DB_PATH) as conn:
         rows = conn.execute(
             """SELECT c.key, c.name, c.hue,
-                      (SELECT COUNT(DISTINCT p.track_key) FROM plays p
+                      (SELECT COUNT(DISTINCT p.track_key) FROM play_totals p
                         WHERE p.channel_key = c.key) AS tracks
                  FROM channels c
              ORDER BY c.name COLLATE NOCASE"""
@@ -204,12 +250,12 @@ def channel_signal():
                                           THEN p.track_key END)          AS starred,
                       COUNT(DISTINCT CASE WHEN t.owned = 1
                                           THEN p.track_key END)          AS owned,
-                      COUNT(p.id)                                        AS plays,
+                      COALESCE(SUM(p.n), 0)                              AS plays,
                       COUNT(DISTINCT CASE WHEN t.hidden = 1
                                           THEN p.track_key END)          AS hidden
                  FROM channels c
-                 LEFT JOIN plays  p ON p.channel_key = c.key
-                 LEFT JOIN tracks t ON t.track_key   = p.track_key
+                 LEFT JOIN play_totals p ON p.channel_key = c.key
+                 LEFT JOIN tracks      t ON t.track_key   = p.track_key
              GROUP BY c.key, c.name, c.hue
              ORDER BY tracks DESC, c.name COLLATE NOCASE"""
         ).fetchall()
@@ -253,9 +299,9 @@ def timeline(days: int = Query(30, ge=1, le=730)):
             (start.isoformat(),),
         ).fetchall()
         plays = conn.execute(
-            """SELECT substr(seen_at, 1, 10) AS day, COUNT(*) AS n
-                 FROM plays
-                WHERE substr(seen_at, 1, 10) >= ?
+            """SELECT day, SUM(n) AS n
+                 FROM play_totals
+                WHERE day >= ?
              GROUP BY day""",
             (start.isoformat(),),
         ).fetchall()
@@ -285,7 +331,7 @@ def stats():
         row = conn.execute(
             """SELECT (SELECT COUNT(*) FROM tracks WHERE hidden = 0)  AS tracks,
                       (SELECT COUNT(*) FROM tracks WHERE starred = 1) AS starred,
-                      (SELECT COUNT(*) FROM plays)                    AS plays,
+                      (SELECT COALESCE(SUM(n), 0) FROM play_totals)   AS plays,
                       -- first_seen is written as "...T..+00:00"; SQLite's
                       -- datetime() renders "... ..." with no offset, and the
                       -- two compare lexicographically at the 'T'. Build the

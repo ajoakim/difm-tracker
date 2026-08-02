@@ -7,8 +7,9 @@ import os
 import signal
 import time
 
-from . import db
+from . import db, retention
 from .client import AudioAddict, extract_strings, track_started
+from .logging_config import configure
 from .normalize import parse
 
 log = logging.getLogger(__name__)
@@ -18,6 +19,8 @@ NETWORK = os.environ.get("DIFM_NETWORK", "di")
 INTERVAL = int(os.environ.get("DIFM_INTERVAL", "60"))
 # Channel list changes rarely; refresh it hourly, not every tick.
 CHANNEL_REFRESH = int(os.environ.get("DIFM_CHANNEL_REFRESH", "3600"))
+# How often to fold old raw play rows into daily buckets.
+ROLLUP_EVERY = int(os.environ.get("DIFM_ROLLUP_EVERY", "86400"))
 
 _stop = False
 
@@ -52,7 +55,11 @@ def poll_once(api: AudioAddict, channels: dict[str, dict]) -> tuple[int, int]:
 
             if db.record_play(conn, parsed, meta["key"], seen_at):
                 new_count += 1
-                log.info("new: %s [%s]", parsed.display, meta["key"])
+                log.info("new track", extra={
+                    "track": parsed.display,
+                    "channel": meta["key"],
+                    "track_key": parsed.key,
+                })
             play_count += 1
 
         db.set_meta(conn, "last_poll", db.now())
@@ -71,10 +78,7 @@ def load_channels(api: AudioAddict) -> dict[str, dict]:
 
 
 def run() -> None:
-    logging.basicConfig(
-        level=logging.INFO,
-        format="%(asctime)s %(levelname)-7s %(message)s",
-    )
+    configure()
     signal.signal(signal.SIGTERM, _handle_signal)
     signal.signal(signal.SIGINT, _handle_signal)
 
@@ -83,6 +87,7 @@ def run() -> None:
     with AudioAddict(NETWORK) as api:
         channels = load_channels(api)
         last_refresh = time.monotonic()
+        last_rollup = time.monotonic()
         backoff = INTERVAL
 
         while not _stop:
@@ -93,12 +98,20 @@ def run() -> None:
 
                 new, plays = poll_once(api, channels)
                 if new:
-                    log.info("cycle: %d new across %d channels", new, plays)
+                    log.info("cycle complete", extra={
+                        "new_tracks": new, "channels_polled": plays})
                 backoff = INTERVAL
+
+                if time.monotonic() - last_rollup > ROLLUP_EVERY:
+                    # Retention runs in the poller rather than as a cron so
+                    # there is only ever one writer against the database.
+                    retention.run(DB_PATH)
+                    last_rollup = time.monotonic()
             except Exception as exc:  # noqa: BLE001 - keep the loop alive
                 # Back off on failure so a DI outage doesn't hammer them.
                 backoff = min(backoff * 2, 900)
-                log.warning("poll failed (%s); retrying in %ds", exc, backoff)
+                log.warning("poll failed; backing off", extra={
+                    "error": str(exc), "retry_in_s": backoff}, exc_info=True)
 
             slept = 0
             while slept < backoff and not _stop:
