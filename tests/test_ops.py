@@ -409,3 +409,15 @@ def test_api_returns_empty_art_when_none_stored(path, monkeypatch):
     with TestClient(app_module.app) as c:
         item = c.get("/api/tracks").json()["items"][0]
     assert item["art"] == ""
+
+
+def test_http_client_logging_is_quieted():
+    """Resolving thousands of tracks fetches several images each; at INFO
+    that buries every line worth reading."""
+    import logging
+
+    from tracker.logging_config import configure
+
+    configure()
+    for noisy in ("httpx", "httpcore", "urllib3"):
+        assert logging.getLogger(noisy).level >= logging.WARNING

@@ -49,3 +49,8 @@ def configure(level: str | None = None) -> None:
     root = logging.getLogger()
     root.handlers[:] = [handler]
     root.setLevel(level)
+
+    # httpx logs a line per request. Resolving thousands of tracks fetches
+    # several images each, which buries everything worth reading.
+    for noisy in ("httpx", "httpcore", "urllib3"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
