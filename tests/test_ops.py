@@ -421,3 +421,28 @@ def test_http_client_logging_is_quieted():
     configure()
     for noisy in ("httpx", "httpcore", "urllib3"):
         assert logging.getLogger(noisy).level >= logging.WARNING
+
+
+def test_migration_survives_indexes_over_new_columns(tmp_path):
+    """An index on a migrated column cannot live in SCHEMA: executescript
+    runs before the ALTER TABLE, so it would target a column that is not
+    there yet. This is the shape of a live database mid-upgrade."""
+    p = str(tmp_path / "legacy.db")
+    conn = sqlite3.connect(p)
+    conn.executescript("""
+        CREATE TABLE tracks (
+            track_key TEXT PRIMARY KEY, artist TEXT NOT NULL, title TEXT NOT NULL,
+            first_seen TEXT NOT NULL, last_seen TEXT NOT NULL,
+            play_count INTEGER NOT NULL DEFAULT 0, starred INTEGER NOT NULL DEFAULT 0,
+            owned INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0);
+    """)
+    conn.commit(); conn.close()
+
+    db.init(p)          # must not raise
+    db.init(p)          # and must stay idempotent
+
+    with db.connect(p) as c:
+        cols = {r["name"] for r in c.execute("PRAGMA table_info(tracks)")}
+        assert {"added_at", "art_hash", "art_url", "release", "duration_s"} <= cols
+        idx = {r["name"] for r in c.execute("PRAGMA index_list(tracks)")}
+        assert "idx_tracks_added" in idx

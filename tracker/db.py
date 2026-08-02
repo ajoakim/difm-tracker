@@ -26,6 +26,7 @@ CREATE TABLE IF NOT EXISTS tracks (
     release      TEXT NOT NULL DEFAULT '',
     duration_s   INTEGER NOT NULL DEFAULT 0,
     art_hash     TEXT NOT NULL DEFAULT '',
+    added_at     TEXT NOT NULL DEFAULT '',
     first_seen   TEXT NOT NULL,
     last_seen    TEXT NOT NULL,
     play_count   INTEGER NOT NULL DEFAULT 0,
@@ -130,6 +131,15 @@ _MIGRATIONS = (
     ("tracks", "release", "TEXT NOT NULL DEFAULT ''"),
     ("tracks", "duration_s", "INTEGER NOT NULL DEFAULT 0"),
     ("tracks", "art_hash", "TEXT NOT NULL DEFAULT ''"),
+    ("tracks", "added_at", "TEXT NOT NULL DEFAULT ''"),
+)
+
+
+# Indexes over migrated columns. These cannot live in SCHEMA: on an existing
+# database executescript() runs before the ALTER TABLE below, so the index
+# would be created against a column that is not there yet.
+_POST_MIGRATION_INDEXES = (
+    "CREATE INDEX IF NOT EXISTS idx_tracks_added ON tracks(added_at)",
 )
 
 
@@ -140,6 +150,8 @@ def init(path: str | Path) -> None:
             have = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
             if column not in have:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+        for statement in _POST_MIGRATION_INDEXES:
+            conn.execute(statement)
 
 
 def upsert_channel(conn, key: str, name: str) -> None:
@@ -152,7 +164,13 @@ def upsert_channel(conn, key: str, name: str) -> None:
 
 def record_play(conn, parsed, channel_key: str, seen_at: str | None = None,
                 art_url: str = "", release: str = "", duration_s: int = 0) -> bool:
-    """Insert a play. Returns True when this is a track we've never seen."""
+    """Insert a play. Returns True when this is a track we've never seen.
+
+    `seen_at` is DI's airplay time and can be minutes old, or hours if the
+    API served a stale snapshot. `added_at` is when this row was written.
+    They answer different questions — "when did it play" and "when did we
+    learn about it" — so both are kept.
+    """
     seen_at = seen_at or now()
     row = conn.execute(
         "SELECT track_key, art_url, release, duration_s FROM tracks"
@@ -165,11 +183,12 @@ def record_play(conn, parsed, channel_key: str, seen_at: str | None = None,
         conn.execute(
             """INSERT INTO tracks
                (track_key, artist, title, mix, featuring, label, search_query,
-                art_url, release, duration_s, first_seen, last_seen, play_count)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)""",
+                art_url, release, duration_s, first_seen, last_seen,
+                added_at, play_count)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)""",
             (parsed.key, parsed.artist, parsed.title, parsed.mix,
              parsed.featuring, parsed.label, parsed.search_query,
-             art_url, release, duration_s, seen_at, seen_at),
+             art_url, release, duration_s, seen_at, seen_at, now()),
         )
     else:
         # Backfill only. A track first heard on a channel that sent no art

@@ -213,6 +213,8 @@ def tracks(
             "plays": r["play_count"],
             "first_seen": r["first_seen"],
             "last_seen": r["last_seen"],
+            # When DI aired it vs when we recorded it — different questions.
+            "added_at": r["added_at"] or r["first_seen"],
             "starred": bool(r["starred"]),
             "owned": bool(r["owned"]),
             "hidden": bool(r["hidden"]),
@@ -476,7 +478,8 @@ def _export_rows(starred_only: bool, matched_only: bool = False,
     with db.connect(DB_PATH) as conn:
         return conn.execute(
             f"""SELECT t.artist, t.title, t.mix, t.featuring, t.label, t.release,
-                       t.play_count, t.first_seen, t.last_seen, t.starred,
+                       t.play_count, t.first_seen, t.last_seen, t.added_at,
+                       t.starred,
                        t.owned, m.video_id, m.verdict, m.confidence
                   FROM tracks t
                   LEFT JOIN matches m ON m.track_key = t.track_key
@@ -517,13 +520,14 @@ def export_csv(starred: bool = False, matched: bool = False,
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow(["artist", "title", "mix", "featuring", "label", "release",
-                     "plays", "first_seen", "last_seen", "starred", "owned",
+                     "plays", "first_seen", "last_seen", "added_at",
+                     "starred", "owned",
                      "yt_music_url", "match_verdict", "match_confidence"])
     for r in _export_rows(starred, matched, unowned):
         writer.writerow([
             r["artist"], r["title"], r["mix"], r["featuring"], r["label"],
             r["release"], r["play_count"], r["first_seen"], r["last_seen"],
-            r["starred"], r["owned"],
+            r["added_at"], r["starred"], r["owned"],
             ytmusic.WATCH + r["video_id"] if r["video_id"] else "",
             r["verdict"] or "", r["confidence"] if r["confidence"] is not None else "",
         ])

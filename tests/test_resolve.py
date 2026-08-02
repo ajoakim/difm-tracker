@@ -114,3 +114,62 @@ def test_starred_tracks_are_resolved_first(path):
             "SELECT t.starred FROM matches m JOIN tracks t"
             " ON t.track_key = m.track_key").fetchall()
     assert all(r["starred"] == 1 for r in rows)
+
+
+# --------------------------------------------------------------------------
+# Daemon mode
+# --------------------------------------------------------------------------
+
+def test_loop_clears_the_backlog(path):
+    out = resolve.loop(path, batch=2, delay=0, idle=0, rounds=5, resolver=_res())
+    assert out["attempted"] == 6
+    with db.connect(path) as conn:
+        assert conn.execute("SELECT COUNT(*) n FROM matches").fetchone()["n"] == 6
+
+
+def test_loop_picks_up_tracks_added_after_it_started(path):
+    resolve.loop(path, batch=10, delay=0, idle=0, rounds=1, resolver=_res())
+    with db.connect(path) as conn:
+        db.record_play(conn, parse("Latecomer - Arrived Later"), "trance",
+                       _stamp(), duration_s=300)
+    out = resolve.loop(path, batch=10, delay=0, idle=0, rounds=1, resolver=_res())
+    assert out["attempted"] == 1
+
+
+def test_loop_stops_when_asked(path):
+    resolve._stop = True
+    try:
+        out = resolve.loop(path, batch=10, delay=0, idle=0, resolver=_res())
+        assert out["attempted"] == 0
+    finally:
+        resolve._stop = False
+
+
+# --------------------------------------------------------------------------
+# added_at
+# --------------------------------------------------------------------------
+
+def test_added_at_records_when_we_saw_it_not_when_it_aired(path):
+    """DI's airplay time can be minutes old, or hours on a stale snapshot."""
+    aired = "2026-01-01T00:00:00+00:00"
+    with db.connect(path) as conn:
+        parsed = parse("Old Broadcast - Ancient Track")
+        db.record_play(conn, parsed, "trance", aired)
+        row = conn.execute(
+            "SELECT first_seen, added_at FROM tracks WHERE track_key = ?",
+            (parsed.key,)).fetchone()
+    assert row["first_seen"] == aired
+    assert row["added_at"] > aired
+    assert row["added_at"].startswith("20")
+
+
+def test_added_at_is_not_rewritten_on_a_later_play(path):
+    with db.connect(path) as conn:
+        parsed = parse("Repeat - Offender")
+        db.record_play(conn, parsed, "trance", _stamp(50))
+        first = conn.execute("SELECT added_at FROM tracks WHERE track_key = ?",
+                             (parsed.key,)).fetchone()["added_at"]
+        db.record_play(conn, parsed, "house", _stamp(0))
+        again = conn.execute("SELECT added_at FROM tracks WHERE track_key = ?",
+                             (parsed.key,)).fetchone()["added_at"]
+    assert first == again

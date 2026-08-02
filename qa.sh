@@ -24,6 +24,9 @@ start() {
   setsid nohup $PY -m uvicorn tracker.app:app --host 0.0.0.0 --port "$PORT" \
       >"$RUN/web.log" 2>&1 < /dev/null &
   echo $! > "$RUN/web.pid"
+  setsid nohup $PY -m tracker.resolve --loop --quiet \
+      >"$RUN/resolve.log" 2>&1 < /dev/null &
+  echo $! > "$RUN/resolve.pid"
 
   for _ in $(seq 1 40); do
     curl -fsS -o /dev/null "http://localhost:$PORT/api/stats" 2>/dev/null && break
@@ -34,7 +37,7 @@ start() {
 }
 
 stop() {
-  for p in poller web; do
+  for p in poller web resolve; do
     if [ -f "$RUN/$p.pid" ]; then
       kill "$(cat "$RUN/$p.pid")" 2>/dev/null && echo "stopped $p"
       rm -f "$RUN/$p.pid"
@@ -43,7 +46,7 @@ stop() {
 }
 
 status() {
-  for p in poller web; do
+  for p in poller web resolve; do
     if [ -f "$RUN/$p.pid" ] && kill -0 "$(cat "$RUN/$p.pid")" 2>/dev/null; then
       echo "  $p: running (pid $(cat "$RUN/$p.pid"))"
     else
@@ -53,10 +56,12 @@ status() {
   echo -n "  health: "; curl -fsS "http://localhost:$PORT/healthz" 2>/dev/null || echo "unreachable"
   echo
   echo -n "  data:   "; sqlite3 data/tracker.db \
-    "SELECT COUNT(*)||' tracks, '||(SELECT COUNT(*) FROM plays)||' plays' FROM tracks;" 2>/dev/null
+    "SELECT COUNT(*)||' tracks, '||(SELECT COUNT(*) FROM matches)||' resolved, '||
+     ((SELECT COUNT(*) FROM tracks WHERE hidden=0)-(SELECT COUNT(*) FROM matches))
+     ||' outstanding' FROM tracks;" 2>/dev/null
 }
 
-logs() { tail -n 40 -f "$RUN/poller.log" "$RUN/web.log"; }
+logs() { tail -n 40 -f "$RUN/poller.log" "$RUN/web.log" "$RUN/resolve.log"; }
 
 case "${1:-start}" in
   start) start ;;
