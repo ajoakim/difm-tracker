@@ -331,37 +331,84 @@ select {
   border-color: oklch(0.5 0.10 35); }
 .badge.pinned { color: var(--ink); border-color: var(--ink-faint); }
 /* Native <details>, so the disclosure is keyboard-operable and announced
-   without a line of script. */
-.alts { margin-top: 5px; }
-.alts summary {
-  display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
-  font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase;
-  color: var(--ink-faint); list-style: none; width: max-content;
-  padding: 2px 0;
+   without a line of script. Ships closed: the summary carries the ring and
+   the number, so the quality of a match is readable without opening it. */
+.menu { width: 100%; }
+.menu summary {
+  display: flex; align-items: center; gap: 9px;
+  cursor: pointer; list-style: none; padding: 3px 0;
+  width: 100%; min-width: 0;
 }
-.alts summary::-webkit-details-marker { display: none; }
-.alts summary::before {
-  content: ""; width: 0; height: 0;
-  border: 4px solid transparent; border-left-color: currentColor;
+.menu summary::-webkit-details-marker { display: none; }
+.menu summary::after {
+  content: ""; flex: none; margin-left: auto;
+  width: 0; height: 0; border: 4px solid transparent;
+  border-left-color: var(--ink-faint);
   transition: transform 140ms var(--ease);
 }
-.alts[open] summary::before { transform: rotate(90deg) translateX(1px); }
-.alts summary:hover { color: var(--ink); }
+.menu[open] summary::after { transform: rotate(90deg) translateX(1px); }
+.menu summary:hover .nm { color: var(--ink); }
 
-.alt-list { display: flex; flex-direction: column; gap: 1px; padding: 4px 0 2px; }
+/* The ring fills with the confidence and takes the verdict's colour, so
+   percentage and judgement arrive in one mark. */
+.ring { width: 14px; height: 14px; flex: none; transform: rotate(-90deg); }
+.ring .trk { fill: none; stroke: var(--rule); stroke-width: 2; }
+.ring .arc { fill: none; stroke: var(--ink-faint); stroke-width: 2;
+  stroke-linecap: butt; }
+.ring.strong .arc { stroke: oklch(0.78 0.16 152); }
+.ring.likely .arc { stroke: oklch(0.82 0.15 85); }
+.ring.weak .arc, .ring.none .arc, .ring.unavailable .arc { stroke: oklch(0.75 0.15 35); }
+.ring.pinned .arc { stroke: var(--ink); }
+@media (prefers-reduced-motion: no-preference) {
+  .ring .arc { transition: stroke-dasharray 500ms var(--ease); }
+}
+
+.menu .pc { font-size: 11px; color: var(--ink); flex: none;
+  font-variant-numeric: tabular-nums; min-width: 30px; }
+.menu .vd { font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase;
+  color: var(--ink-faint); flex: none; }
+.menu .nm { font-size: 11px; color: var(--ink-dim); min-width: 0;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.menu-body { padding: 5px 0 3px 23px; }
+.menu-body > a {
+  display: inline-block; font-size: 10px; letter-spacing: 0.12em;
+  text-transform: uppercase; color: var(--ink);
+  text-decoration: none; border-bottom: 1px solid var(--rule); padding: 2px 0;
+}
+.menu-body > a:hover { border-bottom-color: var(--ink); }
+
+.alt-list { display: flex; flex-direction: column; gap: 1px; padding: 6px 0 0; }
 .alt {
   display: flex; align-items: baseline; gap: 10px; width: 100%;
   text-align: left; cursor: pointer; color: var(--ink-dim);
   font-size: 11px; padding: 5px 8px; border-radius: 2px;
 }
 .alt:hover { color: var(--ink); background: var(--lift); }
+.alt.quiet { color: var(--ink-faint); cursor: default; }
+.alt.quiet:hover { background: none; color: var(--ink-faint); }
 .alt .pc { margin-left: auto; color: var(--ink-faint); font-size: 10px;
   letter-spacing: 0.08em; flex: none; }
 .alt .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (prefers-reduced-motion: no-preference) {
-  .alts[open] .alt { animation: arrive 220ms var(--ease) backwards; }
+  .menu[open] .alt, .menu[open] .menu-body > a {
+    animation: arrive 200ms var(--ease) backwards;
+  }
 }
-.mark.find[aria-busy="true"] { opacity: 0.4; }
+
+/* A dot on the row's find control, so match quality is scannable down the
+   list without opening anything. */
+.mark.find { position: relative; }
+.mark.find[data-verdict]::after {
+  content: ""; position: absolute; right: 2px; bottom: 2px;
+  width: 5px; height: 5px; border-radius: 50%;
+  border: 1px solid var(--ground);
+}
+.mark.find[data-verdict="strong"]::after { background: oklch(0.78 0.16 152); }
+.mark.find[data-verdict="likely"]::after { background: oklch(0.82 0.15 85); }
+.mark.find[data-verdict="weak"]::after,
+.mark.find[data-verdict="none"]::after { background: oklch(0.75 0.15 35); }
+.mark.find[data-verdict="pinned"]::after { background: var(--ink); }
 
 /* Tooltips. The native title= attribute waits about a second, cannot be
    styled, and never appears for a keyboard user — so it is replaced. Shown
@@ -446,6 +493,7 @@ select {
 
 .signal { display: none; }
 .signal.open { display: grid; }
+
 
 @media (max-width: 900px) {
   .signal.open { grid-template-columns: minmax(0,1fr); }
@@ -727,7 +775,8 @@ function rowHtml(t, fresh) {
     <div class="sub">${found ? foundHtml(found) : ""}</div>
     <div class="marks">
       <button class="mark find" data-find="1" aria-label="Find on YouTube Music"
-        data-tip="${esc(TIP.find)}">${ICON.link}</button>
+        ${found ? `data-verdict="${esc(found.verdict)}"` : ""}
+        data-tip="${esc(found ? `Matched ${found.verdict} — ${Math.round((found.confidence || 0) * 100)}%. Click to look up again.` : TIP.find)}">${ICON.link}</button>
       <button class="mark" data-f="starred" aria-pressed="${!!t.starred}"
         aria-label="Star ${esc(t.artist)} — ${esc(t.title)}"
         data-tip="${esc(TIP.starred(!!t.starred))}">${ICON.star}</button>
@@ -862,47 +911,44 @@ async function toggle(btn, row) {
 
 /* ------------------------------------------------------------- find on YT */
 
+/* A ring that fills with the match confidence. The submenu ships closed,
+   so this is the only thing that says how good the match is — it has to
+   carry the number on its own, without being opened. */
+function meterIcon(conf, verdict) {
+  const c = Math.max(0, Math.min(1, conf || 0));
+  const CIRC = 2 * Math.PI * 5;
+  return `<svg class="ring ${esc(verdict || "none")}" viewBox="0 0 14 14"
+      aria-hidden="true" focusable="false">
+    <circle class="trk" cx="7" cy="7" r="5"/>
+    <circle class="arc" cx="7" cy="7" r="5"
+      stroke-dasharray="${(CIRC * c).toFixed(2)} ${CIRC.toFixed(2)}"/>
+  </svg>`;
+}
+
 function foundHtml(m) {
-  const pct = m.confidence != null ? ` ${Math.round(m.confidence * 100)}%` : "";
-  if (!m.video_id) {
-    return `<div class="found">`
-      + `<span class="badge tip-left ${esc(m.verdict)}"`
-      + ` data-tip="${esc(VERDICT_TIP[m.verdict] || "")}">${esc(m.verdict)}</span>`
-      + `<a href="${esc(m.search_url || m.url)}" target="_blank" rel="noreferrer">`
-      + `search manually</a></div>`;
-  }
-  const alts = (m.candidates || []).filter(c => c.video_id).slice(0, 4);
+  const pct = Math.round((m.confidence || 0) * 100);
   const why = (m.reasons || []).join(" · ");
-  const head =
-      `<div class="found">`
-    + `<span class="badge tip-left ${esc(m.verdict)}" data-tip="${
-        esc((VERDICT_TIP[m.verdict] || "") + (why ? "  (" + why + ")" : ""))}">`
-    + `${esc(m.verdict)}${esc(pct)}</span>`
-    + `<a href="${esc(m.url)}" target="_blank" rel="noreferrer">`
-    + `${esc(m.artist || "")} — ${esc(m.title || "open")}</a></div>`;
+  const tip = (VERDICT_TIP[m.verdict] || "") + (why ? "  (" + why + ")" : "");
+  const resolved = !!m.video_id;
+  const label = resolved
+    ? `${esc(m.artist || "")} — ${esc(m.title || "untitled")}`
+    : "no confident match";
 
-  if (!alts.length) {
-    return m.lazy ? head + `<details class="alts" data-lazy="1">`
-      + `<summary>other results</summary><div class="alt-list"></div></details>`
-      : head;
-  }
+  const body = resolved
+    ? `<a href="${esc(m.url)}" target="_blank" rel="noreferrer">`
+      + `Open in YouTube Music</a>`
+      + `<div class="alt-list"></div>`
+    : `<a href="${esc(m.search_url || m.url)}" target="_blank" rel="noreferrer">`
+      + `Search YouTube Music by hand</a><div class="alt-list"></div>`;
 
-  /* Collapsed by default — the alternatives only matter when the top hit is
-     wrong. A weak or likely verdict is exactly that case, so those open on
-     sight and a strong one stays out of the way. */
-  const open = (m.verdict === "weak" || m.verdict === "likely") ? " open" : "";
-  return head
-    + `<details class="alts"${open}>`
-    + `<summary>${alts.length} other result${alts.length > 1 ? "s" : ""}`
-    + `${m.verdict === "pinned" ? "" : " — pick the right one"}</summary>`
-    + `<div class="alt-list">`
-    + alts.map(c =>
-        `<button class="alt" data-pin="${esc(c.video_id)}"`
-        + ` data-tip="Use this as the match for this track">`
-        + `<span class="nm">${esc(c.artist)} — ${esc(c.title)}</span>`
-        + `<span class="pc">${Math.round(c.confidence * 100)}%</span></button>`
-      ).join("")
-    + `</div></details>`;
+  return `<details class="menu"${m.lazy ? ' data-lazy="1"' : ""}>`
+    + `<summary data-tip="${esc(tip)}">`
+    + meterIcon(m.confidence, m.verdict)
+    + `<span class="pc">${resolved ? pct + "%" : "—"}</span>`
+    + `<span class="vd ${esc(m.verdict)}">${esc(m.verdict)}</span>`
+    + `<span class="nm">${label}</span>`
+    + `</summary>`
+    + `<div class="menu-body">${body}</div></details>`;
 }
 
 /* One click, one lookup, cached from then on. Nothing here runs on its own:
@@ -919,6 +965,7 @@ async function find(btn, row) {
     if (!res.ok) throw new Error(res.status);
     const m = await res.json();
     box.innerHTML = foundHtml(m);
+    btn.dataset.verdict = m.verdict;
     $("live").textContent = `Match ${m.verdict}: ${m.artist || ""} ${m.title || ""}`.trim();
   } catch (e) {
     box.innerHTML = `<div class="found"><span class="badge weak">error</span>`
@@ -936,7 +983,10 @@ async function pin(videoId, row) {
       { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ video_id: videoId }) });
     if (!res.ok) throw new Error(res.status);
-    box.innerHTML = foundHtml(await res.json());
+    const m = await res.json();
+    box.innerHTML = foundHtml(m);
+    const f = row.querySelector(".mark.find");
+    if (f) f.dataset.verdict = m.verdict;
   } catch (e) {
     $("live").textContent = "That did not save. Try again.";
   }
@@ -1102,7 +1152,7 @@ function wire() {
 
   $("list").addEventListener("toggle", async e => {
     const d = e.target;
-    if (!(d.matches && d.matches("details.alts[data-lazy]") && d.open)) return;
+    if (!(d.matches && d.matches("details.menu[data-lazy]") && d.open)) return;
     d.removeAttribute("data-lazy");
     const row = d.closest(".row"), body = d.querySelector(".alt-list");
     body.innerHTML = `<span class="alt">loading…</span>`;
@@ -1118,9 +1168,9 @@ function wire() {
             + `<span class="nm">${esc(c.artist)} — ${esc(c.title)}</span>`
             + `<span class="pc">${Math.round(c.confidence * 100)}%</span></button>`
           ).join("")
-        : `<span class="alt">No other results.</span>`;
+        : `<span class="alt quiet">No other results.</span>`;
     } catch (err) {
-      body.innerHTML = `<span class="alt">Could not load the alternatives.</span>`;
+      body.innerHTML = `<span class="alt quiet">Could not load the alternatives.</span>`;
     }
   }, true);
 
