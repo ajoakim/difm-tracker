@@ -166,67 +166,6 @@ select {
   text-transform: uppercase; text-decoration: none; }
 .links a:hover { color: var(--ink); }
 
-/* ------------------------------------------------------------- find on YT */
-
-function foundHtml(m) {
-  const pct = m.confidence != null ? ` ${Math.round(m.confidence * 100)}%` : "";
-  if (!m.video_id) {
-    return `<span class="badge tip-left ${esc(m.verdict)}"`
-      + ` data-tip="${esc(VERDICT_TIP[m.verdict] || "")}">${esc(m.verdict)}</span>`
-      + `<a href="${esc(m.search_url || m.url)}" target="_blank" rel="noreferrer">search manually</a>`;
-  }
-  const alts = (m.candidates || []).filter(c => c.video_id).slice(0, 3);
-  const why = (m.reasons || []).join(" · ");
-  return `<span class="badge tip-left ${esc(m.verdict)}" data-tip="${
-      esc((VERDICT_TIP[m.verdict] || "") + (why ? "  (" + why + ")" : ""))}">`
-    + `${esc(m.verdict)}${esc(pct)}</span>`
-    + `<a href="${esc(m.url)}" target="_blank" rel="noreferrer">`
-    + `${esc(m.artist || "")} — ${esc(m.title || "open")}</a>`
-    + (alts.length && m.verdict !== "pinned"
-        ? `<div class="alts">` + alts.map(c =>
-            `<button class="alt" data-pin="${esc(c.video_id)}">not it? ${
-              esc(c.artist)} — ${esc(c.title)} (${Math.round(c.confidence * 100)}%)</button>`
-          ).join("") + `</div>`
-        : "");
-}
-
-/* One click, one lookup, cached from then on. Nothing here runs on its own:
-   the log grows by hundreds of tracks a day and a catalogue should never be
-   queried at that rate unasked. */
-async function find(btn, row) {
-  const box = row.querySelector(".found");
-  if (btn.getAttribute("aria-busy") === "true") return;
-  btn.setAttribute("aria-busy", "true");
-  box.textContent = "searching…";
-  try {
-    const res = await fetch(
-      `/api/tracks/${encodeURIComponent(row.dataset.key)}/match`, { method: "POST" });
-    if (!res.ok) throw new Error(res.status);
-    const m = await res.json();
-    box.innerHTML = foundHtml(m);
-    $("live").textContent = `Match ${m.verdict}: ${m.artist || ""} ${m.title || ""}`.trim();
-  } catch (e) {
-    box.innerHTML = `<span class="badge weak">error</span>`
-      + `<button class="alt" data-retry="1">Lookup failed. Try again</button>`;
-  } finally {
-    btn.removeAttribute("aria-busy");
-  }
-}
-
-async function pin(videoId, row) {
-  const box = row.querySelector(".found");
-  try {
-    const res = await fetch(
-      `/api/tracks/${encodeURIComponent(row.dataset.key)}/match/pin`,
-      { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ video_id: videoId }) });
-    if (!res.ok) throw new Error(res.status);
-    box.innerHTML = foundHtml(await res.json());
-  } catch (e) {
-    $("live").textContent = "That did not save. Try again.";
-  }
-}
-
 /* ------------------------------------------------------------------ signal */
 
 .signal { display: grid; grid-template-columns: minmax(0,1.1fr) minmax(0,1fr);
@@ -309,7 +248,8 @@ async function pin(videoId, row) {
 .row {
   display: grid;
   grid-template-columns: var(--art) var(--gutter) minmax(0,1fr) auto;
-  align-items: center; gap: 14px;
+  grid-template-areas: "art code meat marks" "sub sub sub sub";
+  align-items: center; gap: 14px 14px;
   padding: 6px 18px;
   border-bottom: 1px solid var(--rule);
   transition: background 120ms var(--ease);
@@ -334,14 +274,14 @@ async function pin(videoId, row) {
 
 /* Cover art. The fallback is not a placeholder icon — it is the track's own
    channel hues, so a missing sleeve still says where the track came from. */
-.art { position: relative; width: var(--art); height: var(--art);
+.art { grid-area: art; position: relative; width: var(--art); height: var(--art);
   background: var(--panel); overflow: hidden; flex: none; }
 .art .fb { position: absolute; inset: 0; }
 .art img { position: absolute; inset: 0; width: 100%; height: 100%;
   object-fit: cover; opacity: 0; transition: opacity 320ms var(--ease); }
 .art img.ok { opacity: 1; }
 
-.code { display: flex; gap: 2px; height: 22px; align-items: stretch; }
+.code { grid-area: code; display: flex; gap: 2px; height: 22px; align-items: stretch; }
 .code span { width: var(--bar); background: var(--rule); }
 .code span.on { background: oklch(var(--chan-l) var(--chan-c) var(--h)); }
 .code span.rest { width: 2px; margin-left: 4px; align-self: center; height: 8px;
@@ -352,7 +292,7 @@ async function pin(videoId, row) {
 }
 @keyframes lift { from { transform: scaleY(0.2) } to { transform: scaleY(1) } }
 
-.meat { min-width: 0; }
+.meat { grid-area: meat; min-width: 0; }
 .title { font-size: 13px; white-space: nowrap; overflow: hidden;
   text-overflow: ellipsis; color: var(--ink); }
 .title .who { font-weight: 700; }
@@ -364,11 +304,19 @@ async function pin(videoId, row) {
 .meta .new { color: var(--ink); font-weight: 700; }
 .meta .ch { color: var(--ink-dim); }
 
-/* The resolved link lives inside the row, under the metadata, so it never
-   changes the row's height until there is something to say. */
-.found:empty { display: none; }
+/* The match hangs under its track as a submenu, indented to start where the
+   title does so it reads as belonging to that row. Empty until there is
+   something to say, so an unresolved row keeps its height. */
+.sub { grid-area: sub; min-width: 0; }
+.sub:empty { display: none; }
+.sub:not(:empty) {
+  padding: 6px 0 2px calc(var(--art) + var(--gutter) + 28px);
+  border-top: 1px solid var(--rule);
+  margin-top: 4px;
+}
+
 .found {
-  margin-top: 3px; font-size: 10px; letter-spacing: 0.08em;
+  font-size: 10px; letter-spacing: 0.08em;
   display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
 }
 .found a { color: var(--ink); text-decoration: none; border-bottom: 1px solid var(--rule); }
@@ -382,10 +330,37 @@ async function pin(videoId, row) {
 .badge.weak, .badge.none, .badge.unavailable { color: oklch(0.75 0.15 35);
   border-color: oklch(0.5 0.10 35); }
 .badge.pinned { color: var(--ink); border-color: var(--ink-faint); }
-.alts { display: flex; flex-direction: column; gap: 3px; width: 100%; margin-top: 3px; }
-.alt { text-align: left; cursor: pointer; color: var(--ink-dim); font-size: 10px;
-  padding: 2px 0; }
-.alt:hover { color: var(--ink); }
+/* Native <details>, so the disclosure is keyboard-operable and announced
+   without a line of script. */
+.alts { margin-top: 5px; }
+.alts summary {
+  display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
+  font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--ink-faint); list-style: none; width: max-content;
+  padding: 2px 0;
+}
+.alts summary::-webkit-details-marker { display: none; }
+.alts summary::before {
+  content: ""; width: 0; height: 0;
+  border: 4px solid transparent; border-left-color: currentColor;
+  transition: transform 140ms var(--ease);
+}
+.alts[open] summary::before { transform: rotate(90deg) translateX(1px); }
+.alts summary:hover { color: var(--ink); }
+
+.alt-list { display: flex; flex-direction: column; gap: 1px; padding: 4px 0 2px; }
+.alt {
+  display: flex; align-items: baseline; gap: 10px; width: 100%;
+  text-align: left; cursor: pointer; color: var(--ink-dim);
+  font-size: 11px; padding: 5px 8px; border-radius: 2px;
+}
+.alt:hover { color: var(--ink); background: var(--lift); }
+.alt .pc { margin-left: auto; color: var(--ink-faint); font-size: 10px;
+  letter-spacing: 0.08em; flex: none; }
+.alt .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (prefers-reduced-motion: no-preference) {
+  .alts[open] .alt { animation: arrive 220ms var(--ease) backwards; }
+}
 .mark.find[aria-busy="true"] { opacity: 0.4; }
 
 /* Tooltips. The native title= attribute waits about a second, cannot be
@@ -424,7 +399,7 @@ async function pin(videoId, row) {
 [data-tip].tip-left::after { right: auto; left: 0; }
 [data-tip].tip-left::before { right: auto; left: 8px; }
 
-.marks { display: flex; gap: 5px; }
+.marks { grid-area: marks; display: flex; gap: 5px; }
 .mark { width: 24px; height: 24px; display: grid; place-items: center;
   cursor: pointer; color: var(--ink-faint); border-radius: 2px;
   transition: color 120ms var(--ease), background 120ms var(--ease); }
@@ -479,6 +454,8 @@ async function pin(videoId, row) {
 
 @media (max-width: 620px) {
   :root { --art: 34px; }
+  /* No barcode gutter on a phone, so the submenu indents under the art only. */
+  .sub:not(:empty) { padding-left: calc(var(--art) + 10px); }
   /* The bars cost 54px and, with the channel now named in the row text,
      tell a phone reader nothing the words do not. Give the space to the
      title, which was being truncated mid-word. */
@@ -730,7 +707,7 @@ function rowHtml(t, fresh) {
   if (t.label) bits.push(esc(t.label));
   bits.push(t.plays === 1 ? "1 play" : t.plays + " plays");
   bits.push(ago(t.first_seen));
-  const found = t.match && t.match.video_id ? t.match : null;
+  const found = t.match && t.match.video_id ? { ...t.match, lazy: true } : null;
 
   const h = t.channels.length ? t.channels[0].hue : 0;
   const img = t.art
@@ -746,8 +723,8 @@ function rowHtml(t, fresh) {
     <div class="meat">
       <div class="title"><span class="who">${esc(t.artist)}</span><span class="sl">/</span>${esc(t.title)}</div>
       <div class="meta">${bits.join("<em>·</em>")}</div>
-      <div class="found">${found ? foundHtml(found) : ""}</div>
     </div>
+    <div class="sub">${found ? foundHtml(found) : ""}</div>
     <div class="marks">
       <button class="mark find" data-find="1" aria-label="Find on YouTube Music"
         data-tip="${esc(TIP.find)}">${ICON.link}</button>
@@ -888,33 +865,54 @@ async function toggle(btn, row) {
 function foundHtml(m) {
   const pct = m.confidence != null ? ` ${Math.round(m.confidence * 100)}%` : "";
   if (!m.video_id) {
-    return `<span class="badge tip-left ${esc(m.verdict)}"`
+    return `<div class="found">`
+      + `<span class="badge tip-left ${esc(m.verdict)}"`
       + ` data-tip="${esc(VERDICT_TIP[m.verdict] || "")}">${esc(m.verdict)}</span>`
-      + `<a href="${esc(m.search_url || m.url)}" target="_blank" rel="noreferrer">search manually</a>`;
+      + `<a href="${esc(m.search_url || m.url)}" target="_blank" rel="noreferrer">`
+      + `search manually</a></div>`;
   }
-  const alts = (m.candidates || []).filter(c => c.video_id).slice(0, 3);
+  const alts = (m.candidates || []).filter(c => c.video_id).slice(0, 4);
   const why = (m.reasons || []).join(" · ");
-  return `<span class="badge tip-left ${esc(m.verdict)}" data-tip="${
-      esc((VERDICT_TIP[m.verdict] || "") + (why ? "  (" + why + ")" : ""))}">`
+  const head =
+      `<div class="found">`
+    + `<span class="badge tip-left ${esc(m.verdict)}" data-tip="${
+        esc((VERDICT_TIP[m.verdict] || "") + (why ? "  (" + why + ")" : ""))}">`
     + `${esc(m.verdict)}${esc(pct)}</span>`
     + `<a href="${esc(m.url)}" target="_blank" rel="noreferrer">`
-    + `${esc(m.artist || "")} — ${esc(m.title || "open")}</a>`
-    + (alts.length && m.verdict !== "pinned"
-        ? `<div class="alts">` + alts.map(c =>
-            `<button class="alt" data-pin="${esc(c.video_id)}">not it? ${
-              esc(c.artist)} — ${esc(c.title)} (${Math.round(c.confidence * 100)}%)</button>`
-          ).join("") + `</div>`
-        : "");
+    + `${esc(m.artist || "")} — ${esc(m.title || "open")}</a></div>`;
+
+  if (!alts.length) {
+    return m.lazy ? head + `<details class="alts" data-lazy="1">`
+      + `<summary>other results</summary><div class="alt-list"></div></details>`
+      : head;
+  }
+
+  /* Collapsed by default — the alternatives only matter when the top hit is
+     wrong. A weak or likely verdict is exactly that case, so those open on
+     sight and a strong one stays out of the way. */
+  const open = (m.verdict === "weak" || m.verdict === "likely") ? " open" : "";
+  return head
+    + `<details class="alts"${open}>`
+    + `<summary>${alts.length} other result${alts.length > 1 ? "s" : ""}`
+    + `${m.verdict === "pinned" ? "" : " — pick the right one"}</summary>`
+    + `<div class="alt-list">`
+    + alts.map(c =>
+        `<button class="alt" data-pin="${esc(c.video_id)}"`
+        + ` data-tip="Use this as the match for this track">`
+        + `<span class="nm">${esc(c.artist)} — ${esc(c.title)}</span>`
+        + `<span class="pc">${Math.round(c.confidence * 100)}%</span></button>`
+      ).join("")
+    + `</div></details>`;
 }
 
 /* One click, one lookup, cached from then on. Nothing here runs on its own:
    the log grows by hundreds of tracks a day and a catalogue should never be
    queried at that rate unasked. */
 async function find(btn, row) {
-  const box = row.querySelector(".found");
+  const box = row.querySelector(".sub");
   if (btn.getAttribute("aria-busy") === "true") return;
   btn.setAttribute("aria-busy", "true");
-  box.textContent = "searching…";
+  box.innerHTML = `<div class="found"><span class="badge">searching…</span></div>`;
   try {
     const res = await fetch(
       `/api/tracks/${encodeURIComponent(row.dataset.key)}/match`, { method: "POST" });
@@ -923,15 +921,15 @@ async function find(btn, row) {
     box.innerHTML = foundHtml(m);
     $("live").textContent = `Match ${m.verdict}: ${m.artist || ""} ${m.title || ""}`.trim();
   } catch (e) {
-    box.innerHTML = `<span class="badge weak">error</span>`
-      + `<button class="alt" data-retry="1">Lookup failed. Try again</button>`;
+    box.innerHTML = `<div class="found"><span class="badge weak">error</span>`
+      + `<button class="alt" data-retry="1">Lookup failed. Try again</button></div>`;
   } finally {
     btn.removeAttribute("aria-busy");
   }
 }
 
 async function pin(videoId, row) {
-  const box = row.querySelector(".found");
+  const box = row.querySelector(".sub");
   try {
     const res = await fetch(
       `/api/tracks/${encodeURIComponent(row.dataset.key)}/match/pin`,
@@ -1101,6 +1099,30 @@ function wire() {
     const open = sig.classList.toggle("open");
     sigBtn.setAttribute("aria-expanded", String(open));
   });
+
+  $("list").addEventListener("toggle", async e => {
+    const d = e.target;
+    if (!(d.matches && d.matches("details.alts[data-lazy]") && d.open)) return;
+    d.removeAttribute("data-lazy");
+    const row = d.closest(".row"), body = d.querySelector(".alt-list");
+    body.innerHTML = `<span class="alt">loading…</span>`;
+    try {
+      const m = await fetch(
+        `/api/tracks/${encodeURIComponent(row.dataset.key)}/match`,
+        { method: "POST" }).then(r => r.json());
+      const alts = (m.candidates || []).filter(c => c.video_id).slice(0, 4);
+      body.innerHTML = alts.length
+        ? alts.map(c =>
+            `<button class="alt" data-pin="${esc(c.video_id)}"`
+            + ` data-tip="Use this as the match for this track">`
+            + `<span class="nm">${esc(c.artist)} — ${esc(c.title)}</span>`
+            + `<span class="pc">${Math.round(c.confidence * 100)}%</span></button>`
+          ).join("")
+        : `<span class="alt">No other results.</span>`;
+    } catch (err) {
+      body.innerHTML = `<span class="alt">Could not load the alternatives.</span>`;
+    }
+  }, true);
 
   $("more").addEventListener("click", () => load(true));
   new IntersectionObserver(es => {
