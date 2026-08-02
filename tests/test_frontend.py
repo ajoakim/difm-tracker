@@ -24,7 +24,7 @@ SCRIPT = HTML[HTML.index("<script>"):HTML.rindex("</script>")]
 
 @pytest.mark.parametrize("selector", [
     ".row {", ".art {", ".code {", ".meat {", ".marks {", ".mark {",
-    ".sub {", ".menu summary {", ".ring {", ".alt {",
+    ".sub {", ".menu summary {", ".ring {", ".alt {", ".sources {",
     "[data-tip]::after", ".pill {", ".notice {", ".foot {", ".more {",
     ".sr {", ".sig-toggle {", ".legend {", ".signal {", ".lattice {",
     ".matrix {", ".chip {", ".wordmark {", ".readout {",
@@ -38,6 +38,7 @@ def test_required_rule_is_present(selector):
     "async function find(", "async function pin(", "async function load(",
     "async function loadSignal(", "async function loadDecay(",
     "function barcode(", "function buildSlots(", "function wire(",
+    "function storeLinks(", "function meterIcon(",
 ])
 def test_function_is_defined_exactly_once(name):
     """A duplicated definition silently wins over the first and is invisible
@@ -79,3 +80,93 @@ def test_reduced_motion_is_respected():
 def test_the_contract_comment_survives():
     for block in ("THESIS:", "OWN-WORLD:", "STORY:", "FIRST VIEWPORT:", "FORM:"):
         assert block in HTML, f"direction contract lost its {block} block"
+
+
+@pytest.mark.parametrize("host", ["beatport.com", "bandcamp.com"])
+def test_store_links_are_built_in_the_page(host):
+    """Beatport and Bandcamp are plain deep links assembled client-side, so
+    they need no key, no lookup, and cannot fail. (The YouTube Music URL is
+    different: the backend builds it, so it arrives in the JSON.)"""
+    assert host in SCRIPT
+    assert f"https://{host}" not in HTML.replace(SCRIPT, ""), \
+        "a store URL leaked outside the script as a fetched asset"
+
+
+def test_store_links_are_encoded():
+    assert "encodeURIComponent" in SCRIPT
+
+
+# --------------------------------------------------------------------------
+# Client-side query building
+#
+# storeLinks() encodes real rules — drop Beatport's default mix, do not echo
+# the title back at Bandcamp — so it is exercised rather than eyeballed. Node
+# runs the function straight out of the page; no build step, no duplication.
+# --------------------------------------------------------------------------
+
+import json
+import shutil
+import subprocess
+
+node = pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
+
+
+def _store_links(track: dict) -> dict:
+    body = SCRIPT[SCRIPT.index("function storeLinks"):SCRIPT.index("function meterIcon")]
+    out = subprocess.run(
+        ["node", "-e", body + "\nprocess.stdout.write(JSON.stringify(storeLinks("
+         + json.dumps(track) + ")));"],
+        capture_output=True, text=True, check=True)
+    from urllib.parse import unquote
+    d = json.loads(out.stdout)
+    return {k: unquote(v.split("q=", 1)[1]) for k, v in d.items()}
+
+
+@node
+def test_beatport_keeps_extended_mix_but_drops_original():
+    """Extended Mix is a distinct product on Beatport; Original Mix is its
+    default and only dilutes the query."""
+    ext = _store_links({"artist": "Tinlicker", "title": "Lost",
+                        "mix": "Extended Mix", "release": ""})
+    orig = _store_links({"artist": "Duke Dumont", "title": "I Got U",
+                         "mix": "Original Mix", "release": ""})
+    assert ext["bp"] == "Tinlicker Lost Extended Mix"
+    assert orig["bp"] == "Duke Dumont I Got U"
+
+
+@node
+def test_beatport_keeps_a_named_remix():
+    out = _store_links({"artist": "Röyksopp", "title": "Poor Leno",
+                        "mix": "Silicone Soul Remix", "release": ""})
+    assert out["bp"] == "Röyksopp Poor Leno Silicone Soul Remix"
+
+
+@node
+@pytest.mark.parametrize("release", [
+    "I Got U", "I Got U - Single", "I Got U (feat. Jax Jones) - Single",
+])
+def test_bandcamp_does_not_echo_the_title_back(release):
+    """Most DI releases are singles named after the track."""
+    out = _store_links({"artist": "Duke Dumont", "title": "I Got U",
+                        "mix": "", "release": release})
+    assert out["bc"] == "Duke Dumont I Got U"
+
+
+@node
+def test_bandcamp_keeps_a_genuine_album():
+    out = _store_links({"artist": "LD DUB", "title": "Duba Babylon",
+                        "mix": "", "release": "Mystic Roots"})
+    assert out["bc"] == "LD DUB Duba Babylon Mystic Roots"
+
+
+@node
+def test_links_survive_punctuation_and_diacritics():
+    out = _store_links({"artist": "Björk & Friends", "title": "Jóga / Remix?",
+                        "mix": "", "release": ""})
+    assert "Björk & Friends" in out["bp"] and "Jóga" in out["bp"]
+
+
+@node
+def test_missing_fields_do_not_produce_a_ragged_query():
+    out = _store_links({"artist": "", "title": "Untitled", "mix": "", "release": ""})
+    assert out["bp"] == "Untitled" and out["bc"] == "Untitled"

@@ -371,12 +371,20 @@ select {
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .menu-body { padding: 5px 0 3px 23px; }
-.menu-body > a {
-  display: inline-block; font-size: 10px; letter-spacing: 0.12em;
-  text-transform: uppercase; color: var(--ink);
-  text-decoration: none; border-bottom: 1px solid var(--rule); padding: 2px 0;
+
+/* One row of destinations: listen, then buy. Beatport and Bandcamp need no
+   lookup, so they are live the moment the menu opens. */
+.sources { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.sources a {
+  font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase;
+  color: var(--ink); text-decoration: none;
+  border-bottom: 1px solid var(--rule); padding: 2px 0; white-space: nowrap;
 }
-.menu-body > a:hover { border-bottom-color: var(--ink); }
+.sources a:hover { border-bottom-color: var(--ink); }
+.sources a + a { color: var(--ink-dim); }
+.sources a + a:hover { color: var(--ink); }
+
+.ring.searching .arc { stroke: var(--ink-faint); }
 
 .alt-list { display: flex; flex-direction: column; gap: 1px; padding: 6px 0 0; }
 .alt {
@@ -601,10 +609,11 @@ const TIP = {
                     : "Own — you already have this track",
   hidden:  on => on ? "Hidden — click to bring it back"
                     : "Hide — drop this from the log view",
-  find:    "Find on YouTube Music — one lookup, then cached",
+  find:    "Sources — where to hear or buy this track",
 };
 
 const VERDICT_TIP = {
+  searching: "Looking up YouTube Music…",
   strong: "Artist, title and duration all agree. Safe to trust.",
   likely: "Close, but something disagrees — check before trusting it.",
   weak:   "Poor agreement. Probably the wrong recording.",
@@ -758,13 +767,15 @@ function rowHtml(t, fresh) {
   const found = t.match && t.match.video_id ? { ...t.match, lazy: true } : null;
 
   const h = t.channels.length ? t.channels[0].hue : 0;
+  const L = storeLinks(t);
   const img = t.art
     ? `<img src="${esc(t.art)}" alt="" loading="lazy" decoding="async"
             onload="this.classList.add('ok')" onerror="this.remove()">`
     : "";
 
   return `<li class="row${t.starred ? " starred" : ""}${t.hidden ? " dim" : ""}${fresh ? " fresh" : ""}"
-      data-key="${esc(t.key)}" style="--h:${h}">
+      data-key="${esc(t.key)}" data-bp="${esc(L.bp)}" data-bc="${esc(L.bc)}"
+      style="--h:${h}">
     <div class="art"><div class="fb" style="${fallback(t.channels)}"></div>${img}</div>
     <div class="code" role="img" aria-label="Channels: ${esc(names)}"
          title="${esc(names)}">${barcode(t.channels)}</div>
@@ -772,7 +783,7 @@ function rowHtml(t, fresh) {
       <div class="title"><span class="who">${esc(t.artist)}</span><span class="sl">/</span>${esc(t.title)}</div>
       <div class="meta">${bits.join("<em>·</em>")}</div>
     </div>
-    <div class="sub">${found ? foundHtml(found) : ""}</div>
+    <div class="sub">${found ? foundHtml(found, L) : ""}</div>
     <div class="marks">
       <button class="mark find" data-find="1" aria-label="Find on YouTube Music"
         ${found ? `data-verdict="${esc(found.verdict)}"` : ""}
@@ -914,6 +925,32 @@ async function toggle(btn, row) {
 /* A ring that fills with the match confidence. The submenu ships closed,
    so this is the only thing that says how good the match is — it has to
    carry the number on its own, without being opened. */
+/* Where to buy. Beatport models mix descriptors as first-class catalogue
+   entities, which is exactly the shape of this data — so the mix goes into
+   its query. Bandcamp's search is fuzzier and does better with the release
+   name than with a remix credit. Both are plain links: no API, no key, and
+   nothing that can fail. */
+function storeLinks(t) {
+  const enc = encodeURIComponent;
+  const base = `${t.artist || ""} ${t.title || ""}`.trim();
+  const fold = x => (x || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+  // "Extended Mix" is a distinct product on Beatport and worth searching for.
+  // "Original Mix" is its default and only dilutes the query.
+  const mix = /^(original( mix)?|mixed)$/.test(fold(t.mix)) ? "" : (t.mix || "");
+
+  // Most DI releases are singles named after the track, so appending the
+  // album would just repeat the title back at Bandcamp's search.
+  let rel = t.release || "";
+  if (/- single$/i.test(rel) || fold(rel).includes(fold(t.title)) ||
+      fold(t.title).includes(fold(rel))) rel = "";
+
+  return {
+    bp: "https://www.beatport.com/search?q=" + enc([base, mix].filter(Boolean).join(" ")),
+    bc: "https://bandcamp.com/search?q=" + enc([base, rel].filter(Boolean).join(" ")),
+  };
+}
+
 function meterIcon(conf, verdict) {
   const c = Math.max(0, Math.min(1, conf || 0));
   const CIRC = 2 * Math.PI * 5;
@@ -925,7 +962,7 @@ function meterIcon(conf, verdict) {
   </svg>`;
 }
 
-function foundHtml(m) {
+function foundHtml(m, links) {
   const pct = Math.round((m.confidence || 0) * 100);
   const why = (m.reasons || []).join(" · ");
   const tip = (VERDICT_TIP[m.verdict] || "") + (why ? "  (" + why + ")" : "");
@@ -934,12 +971,16 @@ function foundHtml(m) {
     ? `${esc(m.artist || "")} — ${esc(m.title || "untitled")}`
     : "no confident match";
 
-  const body = resolved
-    ? `<a href="${esc(m.url)}" target="_blank" rel="noreferrer">`
-      + `Open in YouTube Music</a>`
-      + `<div class="alt-list"></div>`
+  const yt = resolved
+    ? `<a href="${esc(m.url)}" target="_blank" rel="noreferrer">Open in YouTube Music</a>`
     : `<a href="${esc(m.search_url || m.url)}" target="_blank" rel="noreferrer">`
-      + `Search YouTube Music by hand</a><div class="alt-list"></div>`;
+      + `Search YouTube Music by hand</a>`;
+  const buy = links
+    ? `<a href="${esc(links.bp)}" target="_blank" rel="noreferrer">Buy on Beatport</a>`
+      + `<a href="${esc(links.bc)}" target="_blank" rel="noreferrer">Find on Bandcamp</a>`
+    : "";
+  const body = `<div class="sources">${yt}${buy}</div>`
+             + `<div class="alt-list"></div>`;
 
   return `<details class="menu"${m.lazy ? ' data-lazy="1"' : ""}>`
     + `<summary data-tip="${esc(tip)}">`
@@ -958,14 +999,18 @@ async function find(btn, row) {
   const box = row.querySelector(".sub");
   if (btn.getAttribute("aria-busy") === "true") return;
   btn.setAttribute("aria-busy", "true");
-  box.innerHTML = `<div class="found"><span class="badge">searching…</span></div>`;
+  const links = { bp: row.dataset.bp, bc: row.dataset.bc };
+  box.innerHTML = foundHtml(
+    { verdict: "searching", confidence: 0, search_url: links.bp }, links);
   try {
     const res = await fetch(
       `/api/tracks/${encodeURIComponent(row.dataset.key)}/match`, { method: "POST" });
     if (!res.ok) throw new Error(res.status);
     const m = await res.json();
-    box.innerHTML = foundHtml(m);
+    box.innerHTML = foundHtml(m, links);
     btn.dataset.verdict = m.verdict;
+    const d = box.querySelector("details.menu");
+    if (d) d.open = true;
     $("live").textContent = `Match ${m.verdict}: ${m.artist || ""} ${m.title || ""}`.trim();
   } catch (e) {
     box.innerHTML = `<div class="found"><span class="badge weak">error</span>`
@@ -984,7 +1029,7 @@ async function pin(videoId, row) {
         body: JSON.stringify({ video_id: videoId }) });
     if (!res.ok) throw new Error(res.status);
     const m = await res.json();
-    box.innerHTML = foundHtml(m);
+    box.innerHTML = foundHtml(m, { bp: row.dataset.bp, bc: row.dataset.bc });
     const f = row.querySelector(".mark.find");
     if (f) f.dataset.verdict = m.verdict;
   } catch (e) {
