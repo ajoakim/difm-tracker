@@ -1,0 +1,19 @@
+services:
+  poller:
+    build: .
+    command: python -m tracker.poller
+    environment:
+      DIFM_DB: /data/tracker.db
+      DIFM_NETWORK: di
+      DIFM_INTERVAL: "60"
+    volumes: ["./data:/data"]
+    restart: unless-stopped
+
+  web:
+    build: .
+    command: uvicorn tracker.app:app --host 0.0.0.0 --port 8080
+    environment:
+      DIFM_DB: /data/tracker.db
+    volumes: ["./data:/data"]
+    ports: ["8080:8080"]
+    restart: unless-stopped

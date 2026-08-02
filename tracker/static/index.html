@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DI Log</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root {
+  --base:   #14161A;
+  --raised: #1B1E24;
+  --rule:   #2B2F38;
+  --text:   #E6E8EC;
+  --dim:    #848B99;
+  --signal: #E8A33D;
+
+  --display: "Space Grotesk", "Helvetica Neue", sans-serif;
+  --body:    "IBM Plex Sans", system-ui, sans-serif;
+  --mono:    "IBM Plex Mono", ui-monospace, "SF Mono", monospace;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  background: var(--base);
+  color: var(--text);
+  font-family: var(--body);
+  font-size: 15px;
+  -webkit-font-smoothing: antialiased;
+}
+
+a { color: inherit; }
+
+.wrap { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
+
+/* ---------- header ---------- */
+
+.masthead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 24px;
+  flex-wrap: wrap;
+  padding: 28px 0 20px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.wordmark {
+  font-family: var(--display);
+  font-weight: 700;
+  font-size: 22px;
+  letter-spacing: -0.02em;
+  margin: 0;
+}
+
+.wordmark span { color: var(--signal); }
+
+.readout { display: flex; gap: 26px; font-family: var(--mono); font-size: 12px; }
+
+.readout div { display: flex; flex-direction: column; gap: 3px; }
+
+.readout b {
+  font-family: var(--display);
+  font-weight: 500;
+  font-size: 19px;
+  letter-spacing: -0.01em;
+}
+
+.readout small {
+  color: var(--dim);
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  font-size: 10px;
+}
+
+/* ---------- controls ---------- */
+
+.controls {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 14px 0;
+  background: var(--base);
+  border-bottom: 1px solid var(--rule);
+}
+
+.controls input[type="search"],
+.controls select {
+  background: var(--raised);
+  border: 1px solid var(--rule);
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 13px;
+  padding: 8px 11px;
+  border-radius: 3px;
+}
+
+.controls input[type="search"] { flex: 1 1 220px; min-width: 0; }
+
+.controls input[type="search"]::placeholder { color: var(--dim); }
+
+.toggle {
+  font-family: var(--mono);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  background: transparent;
+  border: 1px solid var(--rule);
+  color: var(--dim);
+  padding: 8px 12px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.toggle[aria-pressed="true"] {
+  color: var(--signal);
+  border-color: var(--signal);
+}
+
+.toggle:focus-visible,
+.controls input:focus-visible,
+.controls select:focus-visible,
+.rowbtn:focus-visible {
+  outline: 2px solid var(--signal);
+  outline-offset: 2px;
+}
+
+.spacer { flex: 1 1 auto; }
+
+.exports { display: flex; gap: 8px; }
+
+.exports a {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--dim);
+  text-decoration: none;
+  border-bottom: 1px solid var(--rule);
+  padding-bottom: 1px;
+}
+
+.exports a:hover { color: var(--signal); border-color: var(--signal); }
+
+/* ---------- track rows ---------- */
+
+.list { margin: 0; padding: 0; list-style: none; }
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 11px 0 11px 0;
+  border-bottom: 1px solid var(--rule);
+}
+
+/* The signature: one bar per channel that played this track. Scanning the
+   list shows which corners of DI are actually feeding your discoveries. */
+.spectrum {
+  display: flex;
+  gap: 2px;
+  flex: 0 0 auto;
+  width: 34px;
+  height: 30px;
+  align-items: stretch;
+}
+
+.spectrum i {
+  flex: 1 1 auto;
+  min-width: 2px;
+  max-width: 6px;
+  border-radius: 1px;
+  opacity: 0.85;
+}
+
+.meat { flex: 1 1 auto; min-width: 0; }
+
+.line1 {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.artist { font-weight: 600; }
+
+.artist::after { content: " —"; color: var(--dim); font-weight: 400; }
+
+.title { font-weight: 400; }
+
+.mix {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--dim);
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  padding: 1px 5px;
+}
+
+.line2 {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--dim);
+  margin-top: 4px;
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.line2 .chan { color: var(--dim); }
+
+.actions { display: flex; gap: 4px; flex: 0 0 auto; }
+
+.rowbtn {
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 5px 8px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.rowbtn:hover { border-color: var(--rule); color: var(--text); }
+
+.rowbtn[aria-pressed="true"] { color: var(--signal); }
+
+.rowbtn.own[aria-pressed="true"] { color: #6FBF9B; }
+
+/* ---------- states ---------- */
+
+.notice {
+  padding: 56px 0;
+  text-align: center;
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.notice b { display: block; color: var(--text); font-size: 15px; margin-bottom: 6px; }
+
+.more {
+  width: 100%;
+  margin: 20px 0 60px;
+  padding: 12px;
+  background: transparent;
+  border: 1px solid var(--rule);
+  color: var(--dim);
+  font-family: var(--mono);
+  font-size: 12px;
+  border-radius: 3px;
+  cursor: pointer;
+}
+
+.more:hover { color: var(--signal); border-color: var(--signal); }
+
+@media (max-width: 620px) {
+  .readout { gap: 18px; }
+  .actions { flex-direction: column; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .row { animation: in 0.18s ease-out both; }
+  @keyframes in { from { opacity: 0; transform: translateY(3px); } }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="masthead">
+    <h1 class="wordmark">DI <span>LOG</span></h1>
+    <div class="readout" id="readout"></div>
+  </header>
+
+  <div class="controls">
+    <input type="search" id="q" placeholder="filter by artist, title, mix, label">
+    <select id="channel"><option value="">all channels</option></select>
+    <select id="sort">
+      <option value="first_seen">newest first</option>
+      <option value="plays">most played</option>
+      <option value="last_seen">recently played</option>
+      <option value="artist">artist a–z</option>
+    </select>
+    <button class="toggle" id="starred" aria-pressed="false">starred</button>
+    <button class="toggle" id="unowned" aria-pressed="false">not owned</button>
+    <span class="spacer"></span>
+    <span class="exports">
+      <a href="/api/export.csv">csv</a>
+      <a href="/api/export.m3u">m3u</a>
+    </span>
+  </div>
+
+  <ul class="list" id="list"></ul>
+  <div id="notice"></div>
+  <button class="more" id="more" hidden>load more</button>
+
+</div>
+
+<script>
+const PAGE = 100;
+const state = { q: "", channel: "", sort: "first_seen", starred: false, unowned: false, offset: 0, total: 0 };
+
+const $ = id => document.getElementById(id);
+const list = $("list");
+
+function fmtAgo(iso) {
+  if (!iso) return "never";
+  const secs = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (isNaN(secs)) return "unknown";
+  if (secs < 90) return "just now";
+  if (secs < 5400) return Math.round(secs / 60) + "m ago";
+  if (secs < 172800) return Math.round(secs / 3600) + "h ago";
+  return Math.round(secs / 86400) + "d ago";
+}
+
+async function loadStats() {
+  const s = await (await fetch("/api/stats")).json();
+  $("readout").innerHTML = `
+    <div><b>${s.tracks.toLocaleString()}</b><small>tracks</small></div>
+    <div><b>${s.new_today.toLocaleString()}</b><small>new today</small></div>
+    <div><b>${s.starred.toLocaleString()}</b><small>starred</small></div>
+    <div><b>${fmtAgo(s.last_poll)}</b><small>last poll</small></div>`;
+}
+
+async function loadChannels() {
+  const chans = await (await fetch("/api/channels")).json();
+  const sel = $("channel");
+  for (const c of chans) {
+    if (!c.tracks) continue;
+    const o = document.createElement("option");
+    o.value = c.key;
+    o.textContent = `${c.name} (${c.tracks})`;
+    sel.appendChild(o);
+  }
+}
+
+function render(items, append) {
+  if (!append) list.innerHTML = "";
+  for (const t of items) {
+    const li = document.createElement("li");
+    li.className = "row";
+
+    const bars = t.channels.slice(0, 5)
+      .map(c => `<i style="background:hsl(${c.hue} 62% 58%)" title="${c.key}"></i>`)
+      .join("") || `<i style="background:var(--rule)"></i>`;
+
+    const chanNames = t.channels.map(c => c.key).join(" · ") || "—";
+    const bits = [
+      `<span class="chan">${chanNames}</span>`,
+      `${t.plays} play${t.plays === 1 ? "" : "s"}`,
+      `first heard ${fmtAgo(t.first_seen)}`,
+    ];
+    if (t.label) bits.push(t.label);
+    if (t.featuring) bits.push("feat. " + t.featuring);
+
+    li.innerHTML = `
+      <div class="spectrum">${bars}</div>
+      <div class="meat">
+        <div class="line1">
+          <span class="artist">${esc(t.artist)}</span>
+          <span class="title">${esc(t.title)}</span>
+          ${t.mix ? `<span class="mix">${esc(t.mix)}</span>` : ""}
+        </div>
+        <div class="line2">${bits.map(esc_keep).join("")}</div>
+      </div>
+      <div class="actions">
+        <button class="rowbtn star" aria-pressed="${t.starred}" title="Star">★</button>
+        <button class="rowbtn own" aria-pressed="${t.owned}" title="Mark as owned">owned</button>
+        <button class="rowbtn hide" title="Hide from the log">×</button>
+      </div>`;
+
+    li.querySelector(".star").onclick = e => toggle(t.key, "starred", e.currentTarget);
+    li.querySelector(".own").onclick = e => toggle(t.key, "owned", e.currentTarget);
+    li.querySelector(".hide").onclick = async () => {
+      await post(t.key, "hidden", true);
+      li.remove();
+    };
+    list.appendChild(li);
+  }
+}
+
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const esc_keep = s => s.startsWith("<span") ? s : `<span>${esc(s)}</span>`;
+
+function post(key, field, value) {
+  return fetch(`/api/tracks/${encodeURIComponent(key)}/${field}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ value }),
+  });
+}
+
+async function toggle(key, field, btn) {
+  const next = btn.getAttribute("aria-pressed") !== "true";
+  btn.setAttribute("aria-pressed", String(next));
+  await post(key, field, next);
+  loadStats();
+}
+
+async function load(append = false) {
+  if (!append) state.offset = 0;
+  const p = new URLSearchParams({
+    q: state.q, channel: state.channel, sort: state.sort,
+    starred: state.starred, unowned: state.unowned,
+    limit: PAGE, offset: state.offset,
+  });
+  const data = await (await fetch("/api/tracks?" + p)).json();
+  state.total = data.total;
+  render(data.items, append);
+  state.offset += data.items.length;
+
+  $("more").hidden = state.offset >= state.total;
+  $("notice").innerHTML = data.total ? "" : (
+    state.q || state.channel || state.starred || state.unowned
+      ? `<div class="notice"><b>Nothing matches those filters.</b>Clear them to see the whole log.</div>`
+      : `<div class="notice"><b>The log is empty.</b>Start the poller and tracks will appear as DI plays them.</div>`
+  );
+}
+
+let timer;
+$("q").oninput = e => {
+  clearTimeout(timer);
+  timer = setTimeout(() => { state.q = e.target.value.trim(); load(); }, 220);
+};
+$("channel").onchange = e => { state.channel = e.target.value; load(); };
+$("sort").onchange = e => { state.sort = e.target.value; load(); };
+for (const f of ["starred", "unowned"]) {
+  $(f).onclick = e => {
+    state[f] = !state[f];
+    e.currentTarget.setAttribute("aria-pressed", String(state[f]));
+    load();
+  };
+}
+$("more").onclick = () => load(true);
+
+loadStats();
+loadChannels();
+load();
+setInterval(loadStats, 60000);
+</script>
+</body>
+</html>

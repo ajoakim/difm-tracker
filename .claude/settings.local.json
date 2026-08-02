@@ -1,0 +1,9 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python3 -c \"import fastapi; print\\(fastapi.__version__\\)\")",
+      "Read(//home/arpa/development/**)",
+      "Read(//home/arpa/**)"
+    ]
+  }
+}
