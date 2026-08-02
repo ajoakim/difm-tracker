@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import csv
 import io
+import json
 import os
+from datetime import date, timedelta
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query
@@ -29,17 +33,39 @@ class Flag(BaseModel):
     value: bool
 
 
+# Each sort maps to the SQL expression to order by and the row field holding
+# the same value, so a cursor can be built from a row without re-querying.
+SORTS = {
+    "first_seen": ("t.first_seen", "first_seen"),
+    "last_seen": ("t.last_seen", "last_seen"),
+    "plays": ("t.play_count", "play_count"),
+    "artist": ("t.artist COLLATE NOCASE", "artist"),
+    "title": ("t.title COLLATE NOCASE", "title"),
+}
+
+
 def _query(sort: str, direction: str) -> str:
-    columns = {
-        "first_seen": "t.first_seen",
-        "last_seen": "t.last_seen",
-        "plays": "t.play_count",
-        "artist": "t.artist COLLATE NOCASE",
-        "title": "t.title COLLATE NOCASE",
-    }
-    col = columns.get(sort, "t.first_seen")
+    expr, _ = SORTS.get(sort, SORTS["first_seen"])
     order = "ASC" if direction.lower() == "asc" else "DESC"
-    return f"{col} {order}"
+    # track_key breaks ties so the ordering is total — without it a keyset
+    # cursor can skip or repeat rows that share a sort value.
+    return f"{expr} {order}, t.track_key {order}"
+
+
+def _encode_cursor(value, key: str) -> str:
+    raw = json.dumps([value, key], separators=(",", ":")).encode()
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def _decode_cursor(cursor: str):
+    try:
+        pad = "=" * (-len(cursor) % 4)
+        value, key = json.loads(base64.urlsafe_b64decode(cursor + pad))
+    except (ValueError, binascii.Error, TypeError):
+        raise HTTPException(400, "Malformed cursor")
+    if not isinstance(key, str):
+        raise HTTPException(400, "Malformed cursor")
+    return value, key
 
 
 @app.get("/api/tracks")
@@ -53,6 +79,7 @@ def tracks(
     direction: str = "desc",
     limit: int = Query(200, le=2000),
     offset: int = 0,
+    cursor: str = "",
 ):
     where = []
     params: list = []
@@ -73,6 +100,23 @@ def tracks(
         )
         params.append(channel)
 
+    # The count must not see the cursor predicate, or `total` would shrink as
+    # you page. Snapshot the filter clause before the cursor is applied.
+    count_clause = f"WHERE {' AND '.join(where)}" if where else ""
+    count_params = list(params)
+
+    expr, row_field = SORTS.get(sort, SORTS["first_seen"])
+    if cursor:
+        value, last_key = _decode_cursor(cursor)
+        # Keyset pagination: "everything ordered after this row" rather than
+        # "skip N rows". Immune to the poller inserting underneath the page.
+        cmp = "<" if direction.lower() != "asc" else ">"
+        where.append(
+            f"({expr} {cmp} ? OR ({expr} = ? AND t.track_key {cmp} ?))"
+        )
+        params += [value, value, last_key]
+        offset = 0
+
     clause = f"WHERE {' AND '.join(where)}" if where else ""
 
     sql = f"""
@@ -86,14 +130,24 @@ def tracks(
     """
 
     with db.connect(DB_PATH) as conn:
-        rows = conn.execute(sql, [*params, limit, offset]).fetchall()
+        # Fetch one extra to learn whether another page exists without a
+        # second round trip.
+        rows = conn.execute(sql, [*params, limit + 1, offset]).fetchall()
         total = conn.execute(
-            f"SELECT COUNT(*) AS n FROM tracks t {clause}", params
+            f"SELECT COUNT(*) AS n FROM tracks t {count_clause}", count_params
         ).fetchone()["n"]
         hues = {
             r["key"]: r["hue"]
             for r in conn.execute("SELECT key, hue FROM channels").fetchall()
         }
+
+    has_more = len(rows) > limit
+    rows = rows[:limit]
+    next_cursor = (
+        _encode_cursor(rows[-1][row_field], rows[-1]["track_key"])
+        if has_more and rows
+        else None
+    )
 
     items = []
     for r in rows:
@@ -112,7 +166,12 @@ def tracks(
             "owned": bool(r["owned"]),
             "channels": [{"key": c, "hue": hues.get(c, 0)} for c in chans if c],
         })
-    return {"total": total, "items": items}
+    return {
+        "total": total,
+        "items": items,
+        "next_cursor": next_cursor,
+        "has_more": has_more,
+    }
 
 
 @app.get("/api/channels")
@@ -128,6 +187,98 @@ def channels():
     return [dict(r) for r in rows]
 
 
+@app.get("/api/channels/signal")
+def channel_signal():
+    """Per channel: how much it plays, and how much of it you actually keep.
+
+    `star_rate` is the metric that says which channels to weight later, but
+    it is meaningless at low volume — one star out of two tracks is not a
+    90% channel. `tracks` is returned alongside so the caller can require a
+    sample size before believing the rate.
+    """
+    with db.connect(DB_PATH) as conn:
+        rows = conn.execute(
+            """SELECT c.key, c.name, c.hue,
+                      COUNT(DISTINCT p.track_key)                        AS tracks,
+                      COUNT(DISTINCT CASE WHEN t.starred = 1
+                                          THEN p.track_key END)          AS starred,
+                      COUNT(DISTINCT CASE WHEN t.owned = 1
+                                          THEN p.track_key END)          AS owned,
+                      COUNT(p.id)                                        AS plays,
+                      COUNT(DISTINCT CASE WHEN t.hidden = 1
+                                          THEN p.track_key END)          AS hidden
+                 FROM channels c
+                 LEFT JOIN plays  p ON p.channel_key = c.key
+                 LEFT JOIN tracks t ON t.track_key   = p.track_key
+             GROUP BY c.key, c.name, c.hue
+             ORDER BY tracks DESC, c.name COLLATE NOCASE"""
+        ).fetchall()
+
+    out = []
+    for r in rows:
+        tracks = r["tracks"] or 0
+        out.append({
+            "key": r["key"],
+            "name": r["name"],
+            "hue": r["hue"],
+            "tracks": tracks,
+            "starred": r["starred"] or 0,
+            "owned": r["owned"] or 0,
+            "hidden": r["hidden"] or 0,
+            "plays": r["plays"] or 0,
+            "star_rate": round((r["starred"] or 0) / tracks, 4) if tracks else 0.0,
+        })
+    return out
+
+
+@app.get("/api/timeline")
+def timeline(days: int = Query(30, ge=1, le=730)):
+    """New tracks per day — the discovery decay curve.
+
+    Grouped on substr(first_seen, 1, 10) rather than SQLite's date(): the
+    column holds ISO strings with a "+00:00" offset, which date() parses
+    inconsistently. The first ten characters are the UTC date either way.
+
+    Days with no discoveries are emitted as zeroes so the curve has no gaps.
+    """
+    today = date.today()
+    start = today - timedelta(days=days - 1)
+
+    with db.connect(DB_PATH) as conn:
+        rows = conn.execute(
+            """SELECT substr(first_seen, 1, 10) AS day, COUNT(*) AS n
+                 FROM tracks
+                WHERE hidden = 0 AND substr(first_seen, 1, 10) >= ?
+             GROUP BY day""",
+            (start.isoformat(),),
+        ).fetchall()
+        plays = conn.execute(
+            """SELECT substr(seen_at, 1, 10) AS day, COUNT(*) AS n
+                 FROM plays
+                WHERE substr(seen_at, 1, 10) >= ?
+             GROUP BY day""",
+            (start.isoformat(),),
+        ).fetchall()
+
+    new_by_day = {r["day"]: r["n"] for r in rows}
+    plays_by_day = {r["day"]: r["n"] for r in plays}
+
+    series = []
+    running = 0
+    for i in range(days):
+        day = (start + timedelta(days=i)).isoformat()
+        n = new_by_day.get(day, 0)
+        running += n
+        series.append({
+            "day": day,
+            "new_tracks": n,
+            "plays": plays_by_day.get(day, 0),
+            "cumulative": running,
+        })
+    return {"days": days, "start": start.isoformat(),
+            "end": today.isoformat(), "series": series}
+
+
 @app.get("/api/stats")
 def stats():
     with db.connect(DB_PATH) as conn:
@@ -135,8 +286,13 @@ def stats():
             """SELECT (SELECT COUNT(*) FROM tracks WHERE hidden = 0)  AS tracks,
                       (SELECT COUNT(*) FROM tracks WHERE starred = 1) AS starred,
                       (SELECT COUNT(*) FROM plays)                    AS plays,
+                      -- first_seen is written as "...T..+00:00"; SQLite's
+                      -- datetime() renders "... ..." with no offset, and the
+                      -- two compare lexicographically at the 'T'. Build the
+                      -- bound in the same shape instead.
                       (SELECT COUNT(*) FROM tracks
-                        WHERE first_seen > datetime('now', '-1 day'))  AS new_today"""
+                        WHERE first_seen >= strftime('%Y-%m-%dT%H:%M:%S+00:00',
+                                                     'now', '-1 day'))  AS new_today"""
         ).fetchone()
         last_poll = db.get_meta(conn, "last_poll")
     return {**dict(row), "last_poll": last_poll}
