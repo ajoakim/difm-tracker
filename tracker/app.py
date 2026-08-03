@@ -382,7 +382,10 @@ def timeline(days: int = Query(30, ge=1, le=730)):
 
     Days with no discoveries are emitted as zeroes so the curve has no gaps.
     """
-    today = date.today()
+    # first_seen is written in UTC, so the window must be built in UTC too.
+    # date.today() is local: west of Greenwich it lags UTC for part of every
+    # day, and the newest tracks fall off the end of the range.
+    today = datetime.now(timezone.utc).date()
     start = today - timedelta(days=days - 1)
 
     with db.connect(DB_PATH) as conn:

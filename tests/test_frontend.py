@@ -25,6 +25,7 @@ SCRIPT = HTML[HTML.index("<script>"):HTML.rindex("</script>")]
 @pytest.mark.parametrize("selector", [
     ".row {", ".art {", ".code {", ".meat {", ".marks {", ".mark {",
     ".sub {", ".menu summary {", ".ring {", ".alt {", ".sources {",
+    ".player {", ".player iframe {",
     "[data-tip]::after", ".pill {", ".notice {", ".foot {", ".more {",
     ".sr {", ".sig-toggle {", ".legend {", ".signal {", ".lattice {",
     ".matrix {", ".chip {", ".wordmark {", ".readout {",
@@ -39,6 +40,7 @@ def test_required_rule_is_present(selector):
     "async function loadSignal(", "async function loadDecay(",
     "function barcode(", "function buildSlots(", "function wire(",
     "function storeLinks(", "function meterIcon(",
+    "function play(", "function stopPlayer(",
 ])
 def test_function_is_defined_exactly_once(name):
     """A duplicated definition silently wins over the first and is invisible
@@ -65,12 +67,21 @@ def test_every_media_query_and_block_is_balanced():
     assert STYLE.count("{") == STYLE.count("}"), "unbalanced braces in <style>"
 
 
-def test_the_page_has_no_external_requests():
-    """No CDN: the container has no internet and fonts must not be fetched."""
-    for m in re.findall(r'(?:href|src)=["\']([^"\']+)', HTML):
+def test_the_page_loads_no_external_assets():
+    """No CDN for anything the page needs to render.
+
+    Runtime fetches are a different matter and are deliberate: album art
+    comes from AudioAddict's CDN, and pressing play loads a YouTube frame.
+    Both happen in the reader's browser, on demand, and the page renders
+    completely without either. What must never appear is a stylesheet,
+    font or script the first paint depends on.
+    """
+    markup = HTML.replace(SCRIPT, "")            # attributes outside the script
+    for m in re.findall(r'(?:href|src)=["\']([^"\']+)', markup):
         assert not m.startswith(("http://", "https://", "//")), \
             f"external asset reference: {m}"
     assert "@import" not in STYLE
+    assert "fonts.googleapis" not in HTML
 
 
 def test_reduced_motion_is_respected():
@@ -170,3 +181,49 @@ def test_links_survive_punctuation_and_diacritics():
 def test_missing_fields_do_not_produce_a_ragged_query():
     out = _store_links({"artist": "", "title": "Untitled", "mix": "", "release": ""})
     assert out["bp"] == "Untitled" and out["bc"] == "Untitled"
+
+
+# --------------------------------------------------------------------------
+# Inline playback
+# --------------------------------------------------------------------------
+
+def test_the_player_is_only_built_on_demand():
+    """No frame exists until play is pressed, so the page renders fully with
+    no network beyond the app itself. (`.player iframe` as a CSS selector is
+    fine — it styles an element that does not exist yet.)"""
+    markup = HTML.replace(SCRIPT, "")
+    assert "<iframe" not in markup.lower()
+    assert "youtube" not in markup.lower()
+    assert "<iframe" in SCRIPT, "the player should be built in script"
+
+
+def test_the_player_uses_the_no_cookie_host():
+    assert "youtube-nocookie.com/embed/" in SCRIPT
+    assert "www.youtube.com/embed" not in SCRIPT
+
+
+def test_the_video_id_is_encoded_into_the_embed_url():
+    """It comes from an external API, so it is never pasted in raw."""
+    embed = SCRIPT[SCRIPT.index("youtube-nocookie.com/embed/") - 200:
+                   SCRIPT.index("youtube-nocookie.com/embed/") + 120]
+    assert "encodeURIComponent(id)" in embed
+
+
+def test_only_one_player_can_be_open():
+    """stopPlayer runs before any new frame is inserted, so pressing play on
+    a second row cannot leave two tracks sounding at once."""
+    body = SCRIPT[SCRIPT.index("function play("):SCRIPT.index("/* ---", SCRIPT.index("function play("))]
+    assert body.index("stopPlayer()") < body.index("insertAdjacentHTML")
+
+
+def test_playback_is_streamed_not_stored():
+    """The project acquires no audio; the UI has to say so where it plays."""
+    assert "Nothing is downloaded" in SCRIPT
+    for banned in ("yt-dlp", "ytmdl", "download=", "blob:"):
+        assert banned not in HTML
+
+
+def test_the_player_does_not_suppress_the_referrer():
+    """YouTube rejects an embed that sends no referrer with error 153."""
+    frame = SCRIPT[SCRIPT.index("<iframe"):SCRIPT.index("</iframe>")]
+    assert 'referrerpolicy="no-referrer"' not in frame

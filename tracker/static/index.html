@@ -333,6 +333,16 @@ select {
 /* Native <details>, so the disclosure is keyboard-operable and announced
    without a line of script. Ships closed: the summary carries the ring and
    the number, so the quality of a match is readable without opening it. */
+/* The player sits inside the row's own submenu, so pressing play never
+   reflows the list above it. */
+.player { display: flex; align-items: center; gap: 12px; padding: 2px 0 8px;
+  flex-wrap: wrap; }
+.player iframe { width: 260px; height: 147px; border: 0; background: #000;
+  border-radius: 2px; flex: none; }
+.player .hint { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase;
+  color: var(--ink-faint); }
+.mark.playbtn[aria-pressed="true"] { color: var(--ink); }
+
 .menu { width: 100%; }
 .menu summary {
   display: flex; align-items: center; gap: 9px;
@@ -610,6 +620,8 @@ const TIP = {
   hidden:  on => on ? "Hidden — click to bring it back"
                     : "Hide — drop this from the log view",
   find:    "Sources — where to hear or buy this track",
+  play:    "Play here — streams from YouTube in the row",
+  stop:    "Stop playing",
 };
 
 const VERDICT_TIP = {
@@ -626,6 +638,8 @@ const ICON = {
   star: svg('<path d="M8 1.9l1.83 3.9 4.17.58-3.04 2.9.76 4.16L8 11.47 4.28 13.44l.76-4.16L2 6.38l4.17-.58z"/>'),
   own:  svg('<path d="M8 2.1L13.9 8 8 13.9 2.1 8z"/>'),
   hide: svg('<path d="M3.8 3.8l8.4 8.4M12.2 3.8l-8.4 8.4" stroke-linecap="round"/>'),
+  play: svg('<path d="M5 3.3l8 4.7-8 4.7z"/>'),
+  stop: svg('<path d="M4.5 4.5h7v7h-7z"/>'),
   link: svg('<path d="M6.6 9.4a2.6 2.6 0 0 0 3.7 0l2.3-2.3a2.6 2.6 0 0 0-3.7-3.7l-.9.9M9.4 6.6a2.6 2.6 0 0 0-3.7 0L3.4 8.9a2.6 2.6 0 0 0 3.7 3.7l.9-.9" stroke-linecap="round"/>'),
 };
 
@@ -785,6 +799,9 @@ function rowHtml(t, fresh) {
     </div>
     <div class="sub">${found ? foundHtml(found, L) : ""}</div>
     <div class="marks">
+      ${found ? `<button class="mark playbtn" data-play="${esc(found.video_id)}"
+        aria-label="Play ${esc(t.artist)} — ${esc(t.title)}"
+        data-tip="${esc(TIP.play)}">${ICON.play}</button>` : ""}
       <button class="mark find" data-find="1" aria-label="Find on YouTube Music"
         ${found ? `data-verdict="${esc(found.verdict)}"` : ""}
         data-tip="${esc(found ? `Matched ${found.verdict} — ${Math.round((found.confidence || 0) * 100)}%. Click to look up again.` : TIP.find)}">${ICON.link}</button>
@@ -1037,6 +1054,51 @@ async function pin(videoId, row) {
   }
 }
 
+/* --------------------------------------------------------------------- play */
+
+/* One player at a time. A plain iframe rather than YouTube's IFrame API,
+   which would mean loading a script from an external host on every page
+   load; this way nothing is fetched until you actually press play, and a
+   blocked or offline embed degrades to the link that is already there.
+   Playback is streamed and nothing is stored.
+
+   The referrer policy is deliberately left at the browser default:
+   referrerpolicy="no-referrer" makes YouTube reject the embed outright
+   with a player configuration error (153). */
+function stopPlayer() {
+  const open = document.querySelector(".player");
+  if (open) {
+    const row = open.closest(".row");
+    open.remove();
+    const b = row && row.querySelector(".playbtn");
+    if (b) {
+      b.innerHTML = ICON.play;
+      b.setAttribute("data-tip", TIP.play);
+      b.setAttribute("aria-pressed", "false");
+    }
+  }
+}
+
+function play(btn, row) {
+  const playing = row.querySelector(".player");
+  stopPlayer();
+  if (playing) return;                       // it was a stop
+
+  const id = btn.dataset.play;
+  const box = row.querySelector(".sub");
+  if (!box || !id) return;
+  box.insertAdjacentHTML("afterbegin",
+    `<div class="player"><iframe title="YouTube player"
+       src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?autoplay=1&rel=0"
+       allow="autoplay; encrypted-media" loading="lazy" frameborder="0"
+       allowfullscreen></iframe>
+     <span class="hint">Streaming from YouTube. Nothing is downloaded.</span></div>`);
+  btn.innerHTML = ICON.stop;
+  btn.setAttribute("data-tip", TIP.stop);
+  btn.setAttribute("aria-pressed", "true");
+  $("live").textContent = "Playing.";
+}
+
 /* ------------------------------------------------------------------ signal */
 
 async function loadSignal() {
@@ -1177,6 +1239,8 @@ function wire() {
   $("list").addEventListener("click", e => {
     const row = e.target.closest(".row");
     if (!row) return;
+    const p = e.target.closest("[data-play]");
+    if (p) return play(p, row);
     const alt = e.target.closest("[data-pin]");
     if (alt) return pin(alt.dataset.pin, row);
     if (e.target.closest("[data-retry]")) return find(row.querySelector(".find"), row);

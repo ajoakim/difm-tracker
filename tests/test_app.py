@@ -325,3 +325,22 @@ def test_new_today_never_exceeds_the_visible_track_count(client, tmp_path):
     body = client.get("/api/stats").json()
     assert body["new_today"] <= body["tracks"]
     assert body["tracks"] == 4 and body["new_today"] == 4
+
+
+def test_timeline_window_is_built_in_utc_not_local_time(client, tmp_path, monkeypatch):
+    """first_seen is UTC. Building the window from the local date drops the
+    newest day for every timezone west of Greenwich, for part of each day."""
+    import time as _time
+    _seed(str(tmp_path / "api.db"), n=4, day_offset=0, prefix="UTCNow")
+
+    monkeypatch.setenv("TZ", "America/Los_Angeles")
+    if hasattr(_time, "tzset"):
+        _time.tzset()
+    try:
+        series = client.get("/api/timeline", params={"days": 3}).json()["series"]
+        assert sum(d["new_tracks"] for d in series) == 4, (
+            "today's tracks fell outside the window")
+    finally:
+        monkeypatch.delenv("TZ", raising=False)
+        if hasattr(_time, "tzset"):
+            _time.tzset()
