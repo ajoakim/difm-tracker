@@ -280,3 +280,21 @@ def test_pinning_repoints_the_play_control():
     body = body[:body.index("\n}\n")]
     assert "btn.dataset.play = id" in body
     assert "btn.remove()" in body, "a match with no video must drop the control"
+
+
+def test_the_progress_ticker_is_armed_wherever_playback_starts():
+    """onReady fires once per player. Every later track reuses that player
+    through loadVideoById, and closeDock clears the interval outright — so
+    arming the ticker only at construction left the bar frozen for every
+    track after the first."""
+    assert SCRIPT.count("tick();") >= 3, "tick() is armed in too few places"
+    state = SCRIPT[SCRIPT.index("onStateChange"):SCRIPT.index("onError")]
+    assert "PlayerState.PLAYING) tick()" in state.replace("\n", " ").replace("  ", " ")
+
+    start = SCRIPT[SCRIPT.index("async function start("):SCRIPT.index("function skip(")]
+    reuse = start[start.index("loadVideoById"):]
+    assert "tick()" in reuse, "reusing the player must re-arm the ticker"
+
+
+def test_the_scrubber_updates_while_dragging():
+    assert 't-seek").addEventListener("input"' in SCRIPT

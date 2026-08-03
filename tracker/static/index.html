@@ -1243,6 +1243,7 @@ async function start(fromKey) {
       events: {
         onReady: e => { Q.ready = true; e.target.playVideo(); tick(); },
         onStateChange: e => {
+          if (e.data === YT.PlayerState.PLAYING) tick();
           if (e.data === YT.PlayerState.ENDED) skip(1);
           $("t-play").innerHTML =
             e.data === YT.PlayerState.PLAYING ? ICON.pause : ICON.play;
@@ -1252,6 +1253,7 @@ async function start(fromKey) {
     });
   } else {
     Q.player.loadVideoById(video);
+    tick();                       // the timer may have been cleared by close
   }
   $("live").textContent = `Playing ${Q.list[Q.at].artist} — ${Q.list[Q.at].title}`;
 }
@@ -1266,6 +1268,7 @@ function skip(by) {
 
 function tick() {
   clearInterval(Q.timer);
+  Q.timer = 0;
   Q.timer = setInterval(() => {
     if (!Q.player || !Q.ready || !Q.player.getDuration) return;
     const d = Q.player.getDuration() || 0, t = Q.player.getCurrentTime() || 0;
@@ -1278,6 +1281,7 @@ function tick() {
 
 function closeDock() {
   clearInterval(Q.timer);
+  Q.timer = 0;
   if (Q.player && Q.player.stopVideo) Q.player.stopVideo();
   $("dock").hidden = true;
   document.body.classList.remove("playing");
@@ -1298,6 +1302,11 @@ function wireDock() {
     const st = Q.player.getPlayerState();
     if (st === YT.PlayerState.PLAYING) Q.player.pauseVideo();
     else Q.player.playVideo();
+  });
+  $("t-seek").addEventListener("input", e => {
+    if (!Q.player || !Q.ready || !Q.player.getDuration) return;
+    const d = Q.player.getDuration() || 0;
+    $("t-clock").textContent = `${fmt(d * (e.target.value / 1000))} / ${fmt(d)}`;
   });
   $("t-seek").addEventListener("change", e => {
     if (!Q.player || !Q.ready) return;
