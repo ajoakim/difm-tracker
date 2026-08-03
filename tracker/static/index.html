@@ -333,15 +333,71 @@ select {
 /* Native <details>, so the disclosure is keyboard-operable and announced
    without a line of script. Ships closed: the summary carries the ring and
    the number, so the quality of a match is readable without opening it. */
-/* The player sits inside the row's own submenu, so pressing play never
-   reflows the list above it. */
-.player { display: flex; align-items: center; gap: 12px; padding: 2px 0 8px;
-  flex-wrap: wrap; }
-.player iframe { width: 260px; height: 147px; border: 0; background: #000;
-  border-radius: 2px; flex: none; }
-.player .hint { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase;
-  color: var(--ink-faint); }
-.mark.playbtn[aria-pressed="true"] { color: var(--ink); }
+/* Docked player. It outlives filtering, sorting and infinite scroll, so
+   listening and scanning stop competing for the same surface.
+
+   The frame stays visible rather than hidden at 1x1: YouTube renders and
+   plays, we only drive it. Hiding it would be trivial and is a grey area
+   in YouTube's branding terms, so it stays on screen and small. */
+.dock {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 60;
+  display: flex; align-items: center; gap: 16px;
+  padding: 9px 16px;
+  background: var(--panel); border-top: 1px solid var(--rule);
+  box-shadow: 0 -8px 26px rgb(0 0 0 / 0.35);
+}
+.dock[hidden] { display: none; }
+
+.stage { flex: none; width: 108px; height: 61px; background: #000;
+  border-radius: 2px; overflow: hidden; }
+.stage iframe { width: 108px; height: 61px; border: 0; display: block; }
+
+.np { min-width: 0; flex: 1 1 220px; }
+.np-title { font-size: 12px; color: var(--ink); white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; }
+.np-title b { font-weight: 700; }
+.np-sub { font-size: 10px; letter-spacing: 0.11em; text-transform: uppercase;
+  color: var(--ink-faint); white-space: nowrap; overflow: hidden;
+  text-overflow: ellipsis; margin-top: 1px; }
+
+.transport { display: flex; align-items: center; gap: 4px; flex: none; }
+.tbtn {
+  width: 30px; height: 30px; display: grid; place-items: center;
+  cursor: pointer; color: var(--ink-dim); border-radius: 2px;
+  transition: color 120ms var(--ease), background 120ms var(--ease);
+}
+.tbtn:hover { color: var(--ink); background: var(--lift); }
+.tbtn svg { width: 14px; height: 14px; }
+.tbtn svg path { fill: currentColor; }
+.tbtn.play { width: 34px; height: 34px; color: var(--ink); }
+.tbtn.play svg { width: 17px; height: 17px; }
+.tbtn:disabled { opacity: 0.3; cursor: default; }
+.tbtn:disabled:hover { background: none; color: var(--ink-dim); }
+
+.seekwrap { display: flex; align-items: center; gap: 10px; flex: 2 1 180px;
+  min-width: 120px; }
+.clock { font-size: 10px; color: var(--ink-faint); flex: none;
+  font-variant-numeric: tabular-nums; }
+
+#t-seek { -webkit-appearance: none; appearance: none; width: 100%; height: 3px;
+  background: var(--rule); border-radius: 2px; cursor: pointer; }
+#t-seek::-webkit-slider-thumb { -webkit-appearance: none; width: 11px;
+  height: 11px; border-radius: 50%; background: var(--ink); }
+#t-seek::-moz-range-thumb { width: 11px; height: 11px; border: 0;
+  border-radius: 50%; background: var(--ink); }
+
+/* The queued row is marked in the list, so you can see where playback is. */
+.row.nowplaying { background: var(--lift); }
+.row.nowplaying .title { color: var(--ink); }
+
+body.playing { padding-bottom: 82px; }
+
+@media (max-width: 700px) {
+  .dock { flex-wrap: wrap; gap: 8px 12px; padding: 8px 12px; }
+  .stage, .stage iframe { width: 72px; height: 41px; }
+  .seekwrap { flex: 1 1 100%; order: 5; }
+  body.playing { padding-bottom: 122px; }
+}
 
 .menu { width: 100%; }
 .menu summary {
@@ -600,6 +656,25 @@ select {
 <div id="notice"></div>
 <div class="foot"><button class="more" id="more" hidden>load more</button></div></main>
 <div id="pill-slot"></div>
+
+<div class="dock" id="dock" hidden aria-label="Player">
+  <div class="stage"><div id="yt-mount"></div></div>
+  <div class="np">
+    <div class="np-title" id="np-title"></div>
+    <div class="np-sub" id="np-sub"></div>
+  </div>
+  <div class="transport">
+    <button class="tbtn" id="t-prev" aria-label="Previous track" data-tip="Previous"></button>
+    <button class="tbtn play" id="t-play" aria-label="Play or pause" data-tip="Play / pause"></button>
+    <button class="tbtn" id="t-next" aria-label="Next track" data-tip="Next"></button>
+  </div>
+  <div class="seekwrap">
+    <input type="range" id="t-seek" min="0" max="1000" value="0" step="1"
+           aria-label="Seek position">
+    <span class="clock" id="t-clock">0:00</span>
+  </div>
+  <button class="tbtn" id="t-close" aria-label="Close the player" data-tip="Close"></button>
+</div>
 <div class="sr" id="live" role="status" aria-live="polite"></div>
 
 <script>
@@ -620,8 +695,7 @@ const TIP = {
   hidden:  on => on ? "Hidden — click to bring it back"
                     : "Hide — drop this from the log view",
   find:    "Sources — where to hear or buy this track",
-  play:    "Play here — streams from YouTube in the row",
-  stop:    "Stop playing",
+  play:    "Play from here — queues the matched tracks below it",
 };
 
 const VERDICT_TIP = {
@@ -639,7 +713,10 @@ const ICON = {
   own:  svg('<path d="M8 2.1L13.9 8 8 13.9 2.1 8z"/>'),
   hide: svg('<path d="M3.8 3.8l8.4 8.4M12.2 3.8l-8.4 8.4" stroke-linecap="round"/>'),
   play: svg('<path d="M5 3.3l8 4.7-8 4.7z"/>'),
-  stop: svg('<path d="M4.5 4.5h7v7h-7z"/>'),
+  pause: svg('<path d="M5 3.5h2.4v9H5zM8.6 3.5H11v9H8.6z"/>'),
+  prev: svg('<path d="M4.5 3.5h1.8v9H4.5zM12.5 3.5v9l-6-4.5z"/>'),
+  next: svg('<path d="M11.5 3.5h1.8v9h-1.8zM3.5 3.5l6 4.5-6 4.5z"/>'),
+  close: svg('<path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>'),
   link: svg('<path d="M6.6 9.4a2.6 2.6 0 0 0 3.7 0l2.3-2.3a2.6 2.6 0 0 0-3.7-3.7l-.9.9M9.4 6.6a2.6 2.6 0 0 0-3.7 0L3.4 8.9a2.6 2.6 0 0 0 3.7 3.7l.9-.9" stroke-linecap="round"/>'),
 };
 
@@ -683,7 +760,7 @@ function ago(iso) {
   return Math.round(s / 86400) + "d";
 }
 
-/* ------------------------------------------------------------------ header */
+// -------- header
 
 let lastTotal = null;
 
@@ -711,7 +788,7 @@ async function loadReadout() {
   lastTotal = stats.tracks;
 }
 
-/* ---------------------------------------------------------------- barcode */
+// -------- barcode
 
 function buildSlots(channels) {
   const active = channels.filter(c => c.tracks > 0);
@@ -762,7 +839,7 @@ function fallback(chans) {
   return `background: linear-gradient(135deg, ${stops})`;
 }
 
-/* -------------------------------------------------------------------- list */
+// -------- list
 
 function rowHtml(t, fresh) {
   const names = t.channels.map(c => c.key).join(", ") || "no channel recorded";
@@ -855,6 +932,7 @@ async function load(append) {
   $("list").insertAdjacentHTML("beforeend", html);
 
   $("more").hidden = exhausted;
+  if (Q.list.length) mark();
   $("notice").innerHTML = ($("list").children.length) ? "" : empty();
   $("live").textContent =
     `${data.total.toLocaleString()} tracks match. Showing ${$("list").children.length}.`;
@@ -870,7 +948,7 @@ function empty() {
 
 function reload() { cursor = ""; exhausted = false; pending = []; renderPill(); writeUrl(); load(false); }
 
-/* --------------------------------------------------------------- arrivals */
+// -------- arrivals
 
 /* Auto-reload fetches only the newest page and keeps what we have not seen.
    Rows are prepended only while the reader is at the top; otherwise they
@@ -912,7 +990,7 @@ function renderPill() {
   };
 }
 
-/* ----------------------------------------------------------------- marking */
+// -------- marking
 
 async function toggle(btn, row) {
   const f = btn.dataset.f;
@@ -937,7 +1015,7 @@ async function toggle(btn, row) {
   }
 }
 
-/* ------------------------------------------------------------- find on YT */
+// -------- find on YT
 
 /* A ring that fills with the match confidence. The submenu ships closed,
    so this is the only thing that says how good the match is — it has to
@@ -1054,52 +1132,154 @@ async function pin(videoId, row) {
   }
 }
 
-/* --------------------------------------------------------------------- play */
+// -------- dock
 
-/* One player at a time. A plain iframe rather than YouTube's IFrame API,
-   which would mean loading a script from an external host on every page
-   load; this way nothing is fetched until you actually press play, and a
-   blocked or offline embed degrades to the link that is already there.
-   Playback is streamed and nothing is stored.
+/* One player for the whole page. It survives filtering, sorting and
+   infinite scroll, so listening and scanning stop competing.
+   YouTube renders and plays; we only drive it through the IFrame API. The
+   API script is fetched on first play, never on load, so the page still
+   renders with no external request. Playback is streamed and nothing is
+   stored. */
+const Q = { list: [], at: -1, player: null, ready: false, want: null, timer: 0 };
 
-   The referrer policy is deliberately left at the browser default:
-   referrerpolicy="no-referrer" makes YouTube reject the embed outright
-   with a player configuration error (153). */
-function stopPlayer() {
-  const open = document.querySelector(".player");
-  if (open) {
-    const row = open.closest(".row");
-    open.remove();
-    const b = row && row.querySelector(".playbtn");
-    if (b) {
-      b.innerHTML = ICON.play;
-      b.setAttribute("data-tip", TIP.play);
-      b.setAttribute("aria-pressed", "false");
-    }
+function ytApi() {
+  if (window.YT && window.YT.Player) return Promise.resolve();
+  if (ytApi._p) return ytApi._p;
+  ytApi._p = new Promise(resolve => {
+    window.onYouTubeIframeAPIReady = resolve;
+    const s = document.createElement("script");
+    s.src = "https://www.youtube.com/iframe_api";
+    document.head.appendChild(s);
+  });
+  return ytApi._p;
+}
+
+function fmt(sec) {
+  if (!isFinite(sec) || sec < 0) sec = 0;
+  const m = Math.floor(sec / 60), s = Math.floor(sec % 60);
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+/* Everything currently on screen that has a match, in list order, so
+   pressing play on a row plays onward from there. */
+function buildQueue(fromKey) {
+  const rows = [...document.querySelectorAll(".row")];
+  const list = rows.map(r => {
+    const b = r.querySelector("[data-play]");
+    if (!b) return null;
+    return {
+      key: r.dataset.key, video: b.dataset.play,
+      artist: r.querySelector(".title .who")?.textContent || "",
+      title: (r.querySelector(".title")?.textContent || "").split("/").slice(1).join("/").trim(),
+      channel: r.querySelector(".meta .ch")?.textContent || "",
+    };
+  }).filter(Boolean);
+  const at = Math.max(0, list.findIndex(i => i.key === fromKey));
+  return { list, at };
+}
+
+function mark() {
+  document.querySelectorAll(".row.nowplaying").forEach(r => r.classList.remove("nowplaying"));
+  const cur = Q.list[Q.at];
+  if (!cur) return;
+  const row = document.querySelector(`.row[data-key="${CSS.escape(cur.key)}"]`);
+  if (row) row.classList.add("nowplaying");
+}
+
+function paint() {
+  const cur = Q.list[Q.at];
+  if (!cur) return;
+  $("np-title").innerHTML = `<b>${esc(cur.artist)}</b> ${esc(cur.title)}`;
+  $("np-sub").textContent = cur.channel
+    ? `${cur.channel} · ${Q.at + 1} of ${Q.list.length}`
+    : `${Q.at + 1} of ${Q.list.length}`;
+  $("t-prev").disabled = Q.at <= 0;
+  $("t-next").disabled = Q.at >= Q.list.length - 1;
+  mark();
+}
+
+async function start(fromKey) {
+  const q = buildQueue(fromKey);
+  if (!q.list.length) return;
+  Q.list = q.list; Q.at = q.at;
+
+  $("dock").hidden = false;
+  document.body.classList.add("playing");
+  paint();
+
+  await ytApi();
+  const video = Q.list[Q.at].video;
+  if (!Q.player) {
+    Q.player = new YT.Player("yt-mount", {
+      width: 108, height: 61, videoId: video,
+      playerVars: { autoplay: 1, rel: 0, playsinline: 1, modestbranding: 1 },
+      events: {
+        onReady: e => { Q.ready = true; e.target.playVideo(); tick(); },
+        onStateChange: e => {
+          if (e.data === YT.PlayerState.ENDED) skip(1);
+          $("t-play").innerHTML =
+            e.data === YT.PlayerState.PLAYING ? ICON.pause : ICON.play;
+        },
+        onError: () => skip(1),        // unplayable: move on rather than stall
+      },
+    });
+  } else {
+    Q.player.loadVideoById(video);
   }
+  $("live").textContent = `Playing ${Q.list[Q.at].artist} — ${Q.list[Q.at].title}`;
 }
 
-function play(btn, row) {
-  const playing = row.querySelector(".player");
-  stopPlayer();
-  if (playing) return;                       // it was a stop
-
-  const id = btn.dataset.play;
-  const box = row.querySelector(".sub");
-  if (!box || !id) return;
-  box.insertAdjacentHTML("afterbegin",
-    `<div class="player"><iframe title="YouTube player"
-       src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(id)}?autoplay=1&rel=0"
-       allow="autoplay; encrypted-media" loading="lazy" frameborder="0"
-       allowfullscreen></iframe>
-     <span class="hint">Streaming from YouTube. Nothing is downloaded.</span></div>`);
-  btn.innerHTML = ICON.stop;
-  btn.setAttribute("data-tip", TIP.stop);
-  btn.setAttribute("aria-pressed", "true");
-  $("live").textContent = "Playing.";
+function skip(by) {
+  const next = Q.at + by;
+  if (next < 0 || next >= Q.list.length) return;
+  Q.at = next;
+  paint();
+  if (Q.player && Q.ready) Q.player.loadVideoById(Q.list[Q.at].video);
 }
 
-/* ------------------------------------------------------------------ signal */
+function tick() {
+  clearInterval(Q.timer);
+  Q.timer = setInterval(() => {
+    if (!Q.player || !Q.ready || !Q.player.getDuration) return;
+    const d = Q.player.getDuration() || 0, t = Q.player.getCurrentTime() || 0;
+    if (!$("t-seek").matches(":active")) {
+      $("t-seek").value = d ? Math.round((t / d) * 1000) : 0;
+    }
+    $("t-clock").textContent = `${fmt(t)} / ${fmt(d)}`;
+  }, 500);
+}
+
+function closeDock() {
+  clearInterval(Q.timer);
+  if (Q.player && Q.player.stopVideo) Q.player.stopVideo();
+  $("dock").hidden = true;
+  document.body.classList.remove("playing");
+  document.querySelectorAll(".row.nowplaying").forEach(r => r.classList.remove("nowplaying"));
+}
+
+function wireDock() {
+  $("t-prev").innerHTML = ICON.prev;
+  $("t-next").innerHTML = ICON.next;
+  $("t-play").innerHTML = ICON.play;
+  $("t-close").innerHTML = ICON.close;
+
+  $("t-prev").addEventListener("click", () => skip(-1));
+  $("t-next").addEventListener("click", () => skip(1));
+  $("t-close").addEventListener("click", closeDock);
+  $("t-play").addEventListener("click", () => {
+    if (!Q.player || !Q.ready) return;
+    const st = Q.player.getPlayerState();
+    if (st === YT.PlayerState.PLAYING) Q.player.pauseVideo();
+    else Q.player.playVideo();
+  });
+  $("t-seek").addEventListener("change", e => {
+    if (!Q.player || !Q.ready) return;
+    const d = Q.player.getDuration() || 0;
+    Q.player.seekTo(d * (e.target.value / 1000), true);
+  });
+}
+
+// -------- signal
 
 async function loadSignal() {
   const chans = await fetch("/api/channels/signal")
@@ -1208,7 +1388,7 @@ async function loadDecay() {
     : `Holding steady. ${total} new tracks over ${s.length} days.`;
 }
 
-/* ------------------------------------------------------------------ wiring */
+// -------- wiring
 
 function wire() {
   $("q").value = state.q;
@@ -1240,7 +1420,7 @@ function wire() {
     const row = e.target.closest(".row");
     if (!row) return;
     const p = e.target.closest("[data-play]");
-    if (p) return play(p, row);
+    if (p) return start(row.dataset.key);
     const alt = e.target.closest("[data-pin]");
     if (alt) return pin(alt.dataset.pin, row);
     if (e.target.closest("[data-retry]")) return find(row.querySelector(".find"), row);
@@ -1282,6 +1462,8 @@ function wire() {
       body.innerHTML = `<span class="alt quiet">Could not load the alternatives.</span>`;
     }
   }, true);
+
+  wireDock();
 
   $("more").addEventListener("click", () => load(true));
   new IntersectionObserver(es => {

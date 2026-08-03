@@ -25,7 +25,7 @@ SCRIPT = HTML[HTML.index("<script>"):HTML.rindex("</script>")]
 @pytest.mark.parametrize("selector", [
     ".row {", ".art {", ".code {", ".meat {", ".marks {", ".mark {",
     ".sub {", ".menu summary {", ".ring {", ".alt {", ".sources {",
-    ".player {", ".player iframe {",
+    ".dock {", ".stage {", ".transport {", "#t-seek {",
     "[data-tip]::after", ".pill {", ".notice {", ".foot {", ".more {",
     ".sr {", ".sig-toggle {", ".legend {", ".signal {", ".lattice {",
     ".matrix {", ".chip {", ".wordmark {", ".readout {",
@@ -40,7 +40,8 @@ def test_required_rule_is_present(selector):
     "async function loadSignal(", "async function loadDecay(",
     "function barcode(", "function buildSlots(", "function wire(",
     "function storeLinks(", "function meterIcon(",
-    "function play(", "function stopPlayer(",
+    "function start(", "function skip(", "function buildQueue(",
+    "function ytApi(", "function closeDock(",
 ])
 def test_function_is_defined_exactly_once(name):
     """A duplicated definition silently wins over the first and is invisible
@@ -187,35 +188,6 @@ def test_missing_fields_do_not_produce_a_ragged_query():
 # Inline playback
 # --------------------------------------------------------------------------
 
-def test_the_player_is_only_built_on_demand():
-    """No frame exists until play is pressed, so the page renders fully with
-    no network beyond the app itself. (`.player iframe` as a CSS selector is
-    fine — it styles an element that does not exist yet.)"""
-    markup = HTML.replace(SCRIPT, "")
-    assert "<iframe" not in markup.lower()
-    assert "youtube" not in markup.lower()
-    assert "<iframe" in SCRIPT, "the player should be built in script"
-
-
-def test_the_player_uses_the_no_cookie_host():
-    assert "youtube-nocookie.com/embed/" in SCRIPT
-    assert "www.youtube.com/embed" not in SCRIPT
-
-
-def test_the_video_id_is_encoded_into_the_embed_url():
-    """It comes from an external API, so it is never pasted in raw."""
-    embed = SCRIPT[SCRIPT.index("youtube-nocookie.com/embed/") - 200:
-                   SCRIPT.index("youtube-nocookie.com/embed/") + 120]
-    assert "encodeURIComponent(id)" in embed
-
-
-def test_only_one_player_can_be_open():
-    """stopPlayer runs before any new frame is inserted, so pressing play on
-    a second row cannot leave two tracks sounding at once."""
-    body = SCRIPT[SCRIPT.index("function play("):SCRIPT.index("/* ---", SCRIPT.index("function play("))]
-    assert body.index("stopPlayer()") < body.index("insertAdjacentHTML")
-
-
 def test_playback_is_streamed_not_stored():
     """The project acquires no audio; the UI has to say so where it plays."""
     assert "Nothing is downloaded" in SCRIPT
@@ -223,7 +195,71 @@ def test_playback_is_streamed_not_stored():
         assert banned not in HTML
 
 
-def test_the_player_does_not_suppress_the_referrer():
-    """YouTube rejects an embed that sends no referrer with error 153."""
-    frame = SCRIPT[SCRIPT.index("<iframe"):SCRIPT.index("</iframe>")]
-    assert 'referrerpolicy="no-referrer"' not in frame
+# --------------------------------------------------------------------------
+# Docked player
+# --------------------------------------------------------------------------
+
+def test_the_dock_survives_a_list_rerender():
+    """It lives outside .list, so filtering and infinite scroll cannot
+    destroy it mid-track."""
+    listing = HTML[HTML.index('<ul class="list"'):HTML.index("</main>")]
+    assert 'id="dock"' not in listing
+    assert 'id="dock"' in HTML
+
+
+def test_the_youtube_api_is_fetched_only_on_first_play():
+    """Nothing external is requested until you press play."""
+    markup = HTML.replace(SCRIPT, "")
+    # A comment mentioning YouTube is not a request; a host reference is.
+    assert "youtube.com" not in markup.lower()
+    assert "<iframe" not in markup.lower()
+    assert "iframe_api" in SCRIPT
+    body = SCRIPT[SCRIPT.index("function ytApi"):SCRIPT.index("function fmt")]
+    assert "createElement" in body, "the API script must be injected, not linked"
+
+
+def test_the_api_script_is_loaded_once():
+    body = SCRIPT[SCRIPT.index("function ytApi"):SCRIPT.index("function fmt")]
+    assert "ytApi._p" in body, "repeat plays must reuse the same load promise"
+
+
+def test_the_player_frame_is_not_hidden():
+    """YouTube renders and plays; we only drive it. Shrinking the frame to
+    nothing is a grey area in YouTube's branding terms, so it stays on
+    screen — small, but visible."""
+    stage = STYLE[STYLE.index(".stage {"):STYLE.index(".np {")]
+    assert "display: none" not in stage
+    for bad in ("width: 0", "height: 0", "width: 1px", "height: 1px",
+                "visibility: hidden", "opacity: 0"):
+        assert bad not in stage
+
+
+def test_an_unplayable_track_advances_rather_than_stalling():
+    assert "onError" in SCRIPT
+    err = SCRIPT[SCRIPT.index("onError"):SCRIPT.index("onError") + 60]
+    assert "skip(1)" in err
+
+
+def test_a_finished_track_advances_the_queue():
+    assert "PlayerState.ENDED" in SCRIPT
+
+
+def test_the_queue_is_built_from_matched_rows_only():
+    body = SCRIPT[SCRIPT.index("function buildQueue"):SCRIPT.index("function mark")]
+    assert "[data-play]" in body and "filter(Boolean)" in body
+
+
+def test_playback_is_streamed_not_stored():
+    """The project acquires no audio; the UI and the code have to say so."""
+    assert "nothing is\n   stored" in SCRIPT or "nothing is stored" in SCRIPT
+    for banned in ("yt-dlp", "ytmdl", "googlevideo", "download="):
+        assert banned not in HTML
+
+
+def test_javascript_section_headers_cannot_collide_with_css():
+    """Four separate times a block was inserted into <style> because an
+    anchored replace matched a comment that existed in both. The script's
+    headers now use a line-comment form CSS blocks never contain."""
+    import re
+    assert not re.search(r"/\* -{2,} [a-zA-Z ]+ \*/", SCRIPT), (
+        "a script section header still uses the CSS comment form")
