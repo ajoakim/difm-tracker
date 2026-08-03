@@ -8,6 +8,7 @@ No audio is fetched — only the now-playing metadata DI already shows publicly.
 from __future__ import annotations
 
 import logging
+import os
 from datetime import datetime, timezone
 from typing import Any
 
@@ -17,16 +18,21 @@ log = logging.getLogger(__name__)
 
 API = "https://api.audioaddict.com/v1"
 
-# The batch endpoint expects a Basic header. It is a fixed dummy credential
-# baked identically into every public client — not account-specific. If this
-# stops working, lift the current value from any maintained AudioAddict client.
-DUMMY_AUTH = "Basic <redacted — see .env.example>"
+# The batch endpoint expects a Basic header. It is not an account
+# credential: AudioAddict bakes one fixed value into every public client,
+# so it identifies the client, not you. It is deliberately not committed —
+# set DIFM_AUTH to the value any maintained open-source AudioAddict client
+# uses, or read it out of the network tab on the site itself.
+#
+#   export DIFM_AUTH="Basic <base64 of the shared user:pass>"
+AUTH = os.environ.get("DIFM_AUTH", "")
 
 HEADERS = {
-    "Authorization": DUMMY_AUTH,
-    "User-Agent": "difm-tracker/0.1 (personal listening log)",
+    "User-Agent": "difm-tracker/0.1 (metadata-only listening log)",
     "Accept": "application/json",
 }
+if AUTH:
+    HEADERS["Authorization"] = AUTH
 
 
 class AudioAddict:

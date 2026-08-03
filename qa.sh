@@ -7,6 +7,9 @@
 set -uo pipefail
 cd "$(dirname "$0")"
 
+# DIFM_AUTH lives here, untracked. See README.
+[ -f .env ] && set -a && . ./.env && set +a
+
 PY=.venv/bin/python
 export DIFM_DB=data/tracker.db
 export DIFM_INTERVAL=60

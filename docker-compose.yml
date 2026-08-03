@@ -2,6 +2,7 @@ services:
   poller:
     build: .
     command: python -m tracker.poller
+    env_file: [.env]
     environment:
       DIFM_DB: /data/tracker.db
       DIFM_NETWORK: di

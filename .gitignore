@@ -3,6 +3,7 @@ __pycache__/
 *.pyc
 data/
 .pytest_cache/
-data/
 !data/.gitkeep
 .qa/
+.claude/
+.env
