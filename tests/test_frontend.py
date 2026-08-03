@@ -263,3 +263,20 @@ def test_javascript_section_headers_cannot_collide_with_css():
     import re
     assert not re.search(r"/\* -{2,} [a-zA-Z ]+ \*/", SCRIPT), (
         "a script section header still uses the CSS comment form")
+
+
+def test_resolving_a_track_creates_its_play_control():
+    """rowHtml only runs on a list render, so a track resolved live gained
+    no play button until the page was reloaded — which read as the control
+    appearing for some rows and not others."""
+    for fn in ("async function find(", "async function pin("):
+        body = SCRIPT[SCRIPT.index(fn):]
+        body = body[:body.index("\n}\n")]
+        assert "syncPlay(" in body, f"{fn} does not update the play control"
+
+
+def test_pinning_repoints_the_play_control():
+    body = SCRIPT[SCRIPT.index("function syncPlay"):]
+    body = body[:body.index("\n}\n")]
+    assert "btn.dataset.play = id" in body
+    assert "btn.remove()" in body, "a match with no video must drop the control"

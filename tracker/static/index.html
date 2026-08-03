@@ -1090,6 +1090,31 @@ function foundHtml(m, links) {
 /* One click, one lookup, cached from then on. Nothing here runs on its own:
    the log grows by hundreds of tracks a day and a catalogue should never be
    queried at that rate unasked. */
+/* The play control is created by rowHtml, which only runs on a list
+   render — so a track resolved live never gained one until the page was
+   reloaded. Both resolve paths call this, and pinning an alternative
+   repoints it at the newly chosen video. */
+function syncPlay(row, m) {
+  const marks = row.querySelector(".marks");
+  if (!marks) return;
+  let btn = marks.querySelector("[data-play]");
+  const id = m && m.video_id;
+
+  if (!id) { if (btn) btn.remove(); return; }
+
+  if (!btn) {
+    marks.insertAdjacentHTML("afterbegin",
+      `<button class="mark playbtn" data-play="" data-tip="${esc(TIP.play)}"></button>`);
+    btn = marks.querySelector("[data-play]");
+    btn.innerHTML = ICON.play;
+  }
+  btn.dataset.play = id;
+  const who = row.querySelector(".title .who")?.textContent || "";
+  const what = (row.querySelector(".title")?.textContent || "")
+    .split("/").slice(1).join("/").trim();
+  btn.setAttribute("aria-label", `Play ${who} — ${what}`.trim());
+}
+
 async function find(btn, row) {
   const box = row.querySelector(".sub");
   if (btn.getAttribute("aria-busy") === "true") return;
@@ -1104,6 +1129,7 @@ async function find(btn, row) {
     const m = await res.json();
     box.innerHTML = foundHtml(m, links);
     btn.dataset.verdict = m.verdict;
+    syncPlay(row, m);
     const d = box.querySelector("details.menu");
     if (d) d.open = true;
     $("live").textContent = `Match ${m.verdict}: ${m.artist || ""} ${m.title || ""}`.trim();
@@ -1125,6 +1151,7 @@ async function pin(videoId, row) {
     if (!res.ok) throw new Error(res.status);
     const m = await res.json();
     box.innerHTML = foundHtml(m, { bp: row.dataset.bp, bc: row.dataset.bc });
+    syncPlay(row, m);
     const f = row.querySelector(".mark.find");
     if (f) f.dataset.verdict = m.verdict;
   } catch (e) {
