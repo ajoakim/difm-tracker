@@ -89,6 +89,21 @@ class AudioAddict:
         return out
 
 
+    def channel_history(self, channel_id: str | int) -> list[dict]:
+        """Recent tracks for one channel, newest first.
+
+        The batch `track_history` endpoint gives only what is on air right
+        now, so anything that rotated while the poller was down is lost.
+        This returns roughly the last nine, about forty-five minutes of
+        cover — but it costs one request per channel instead of one for all
+        of them, so it is for recovery and backfill, never for polling.
+        """
+        raw = self._get(f"track_history/channel/{channel_id}")
+        if isinstance(raw, dict):                    # defensive: seen as both
+            raw = raw.get("tracks") or list(raw.values())
+        return [item for item in (raw or []) if isinstance(item, dict)]
+
+
 def extract_strings(item: dict) -> tuple[str, str, str]:
     """Pull (raw, artist, title) out of a track object, whatever shape it is.
 
