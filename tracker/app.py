@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import db, ytmusic
+from . import cache, db, ytmusic
 from .logging_config import configure
 
 DB_PATH = os.environ.get("DIFM_DB", "data/tracker.db")
@@ -33,6 +33,15 @@ app = FastAPI(title="DI Log", docs_url=None, redoc_url=None)
 async def _lifespan(_: FastAPI):
     configure()
     db.init(DB_PATH)
+    # The whole-log aggregates take seconds on a big log; compute them now so
+    # the first page load finds them hot instead of paying for them.
+    path = DB_PATH
+    if os.environ.get("DIFM_CACHE_WARM", "1") != "0":
+        cache.warm([
+            (("channels", path), lambda: _channels_compute(path)),
+            (("signal", path), lambda: _signal_compute(path)),
+            (("timeline", path, 30), lambda: _timeline_compute(path, 30)),
+        ])
     yield
 
 
@@ -139,11 +148,14 @@ def tracks(
         where.append("(t.artist LIKE ? OR t.title LIKE ? OR t.mix LIKE ? OR t.label LIKE ?)")
         params += [f"%{q}%"] * 4
     if channel:
+        # Query the two tiers directly: going through the play_totals view
+        # forces SQLite to materialise a GROUP BY over every play.
         where.append(
-            "EXISTS (SELECT 1 FROM play_totals p WHERE p.track_key = t.track_key "
-            "AND p.channel_key = ?)"
+            "(EXISTS (SELECT 1 FROM plays p WHERE p.track_key = t.track_key "
+            "AND p.channel_key = ?) OR EXISTS (SELECT 1 FROM play_daily d "
+            "WHERE d.track_key = t.track_key AND d.channel_key = ?))"
         )
-        params.append(channel)
+        params += [channel, channel]
 
     # The count must not see the cursor predicate, or `total` would shrink as
     # you page. Snapshot the filter clause before the cursor is applied.
@@ -166,10 +178,7 @@ def tracks(
 
     sql = f"""
         SELECT t.*, m.video_id AS m_video, m.verdict AS m_verdict,
-               m.confidence AS m_conf, m.title AS m_title, m.artist AS m_artist,
-               (SELECT GROUP_CONCAT(DISTINCT p.channel_key)
-                  FROM play_totals p
-                 WHERE p.track_key = t.track_key) AS channels
+               m.confidence AS m_conf, m.title AS m_title, m.artist AS m_artist
           FROM tracks t
           LEFT JOIN matches m ON m.track_key = t.track_key
           {clause}
@@ -184,6 +193,22 @@ def tracks(
         total = conn.execute(
             f"SELECT COUNT(*) AS n FROM tracks t {count_clause}", count_params
         ).fetchone()["n"]
+        # Channels for just this page, via idx_plays_track / idx_daily_track.
+        # A per-row subquery on the play_totals view re-aggregated every play
+        # for every row (~40s for 40 rows on a 600k-play log).
+        page_keys = [r["track_key"] for r in rows[:limit]]
+        chan_of: dict = {}
+        if page_keys:
+            marks = ",".join("?" * len(page_keys))
+            for r in conn.execute(
+                f"""SELECT track_key, channel_key FROM plays
+                     WHERE track_key IN ({marks})
+                    UNION
+                    SELECT track_key, channel_key FROM play_daily
+                     WHERE track_key IN ({marks})""",
+                page_keys + page_keys,
+            ):
+                chan_of.setdefault(r["track_key"], []).append(r["channel_key"])
         chan = {
             r["key"]: (r["hue"], r["name"])
             for r in conn.execute("SELECT key, hue, name FROM channels").fetchall()
@@ -199,7 +224,7 @@ def tracks(
 
     items = []
     for r in rows:
-        chans = (r["channels"] or "").split(",") if r["channels"] else []
+        chans = sorted(chan_of.get(r["track_key"], []))
         items.append({
             "key": r["track_key"],
             "artist": r["artist"],
@@ -317,7 +342,12 @@ def pin_match(key: str, body: Pin):
 
 @app.get("/api/channels")
 def channels():
-    with db.connect(DB_PATH) as conn:
+    path = DB_PATH
+    return cache.get(("channels", path), lambda: _channels_compute(path))
+
+
+def _channels_compute(path: str):
+    with db.connect(path) as conn:
         rows = conn.execute(
             """SELECT c.key, c.name, c.hue,
                       (SELECT COUNT(DISTINCT p.track_key) FROM play_totals p
@@ -330,6 +360,11 @@ def channels():
 
 @app.get("/api/channels/signal")
 def channel_signal():
+    path = DB_PATH
+    return cache.get(("signal", path), lambda: _signal_compute(path))
+
+
+def _signal_compute(path: str):
     """Per channel: how much it plays, and how much of it you actually keep.
 
     `star_rate` is the metric that says which channels to weight later, but
@@ -337,7 +372,7 @@ def channel_signal():
     90% channel. `tracks` is returned alongside so the caller can require a
     sample size before believing the rate.
     """
-    with db.connect(DB_PATH) as conn:
+    with db.connect(path) as conn:
         rows = conn.execute(
             """SELECT c.key, c.name, c.hue,
                       COUNT(DISTINCT p.track_key)                        AS tracks,
@@ -374,6 +409,12 @@ def channel_signal():
 
 @app.get("/api/timeline")
 def timeline(days: int = Query(30, ge=1, le=730)):
+    path = DB_PATH
+    return cache.get(("timeline", path, days),
+                     lambda: _timeline_compute(path, days))
+
+
+def _timeline_compute(path: str, days: int):
     """New tracks per day — the discovery decay curve.
 
     Grouped on substr(first_seen, 1, 10) rather than SQLite's date(): the
@@ -388,7 +429,7 @@ def timeline(days: int = Query(30, ge=1, le=730)):
     today = datetime.now(timezone.utc).date()
     start = today - timedelta(days=days - 1)
 
-    with db.connect(DB_PATH) as conn:
+    with db.connect(path) as conn:
         rows = conn.execute(
             """SELECT substr(first_seen, 1, 10) AS day, COUNT(*) AS n
                  FROM tracks
@@ -429,7 +470,8 @@ def stats():
         row = conn.execute(
             """SELECT (SELECT COUNT(*) FROM tracks WHERE hidden = 0)  AS tracks,
                       (SELECT COUNT(*) FROM tracks WHERE starred = 1) AS starred,
-                      (SELECT COALESCE(SUM(n), 0) FROM play_totals)   AS plays,
+                      ((SELECT COUNT(*) FROM plays)
+                       + (SELECT COALESCE(SUM(n), 0) FROM play_daily)) AS plays,
                       -- first_seen is written as "...T..+00:00"; SQLite's
                       -- datetime() renders "... ..." with no offset, and the
                       -- two compare lexicographically at the 'T'. Build the
@@ -451,6 +493,9 @@ def _set_flag(key: str, column: str, value: bool):
         )
         if not cur.rowcount:
             raise HTTPException(404, "No track with that key")
+    # Star/own/hide feed the per-channel counts; refresh them off-request.
+    cache.mark_stale("signal")
+    cache.mark_stale("timeline")  # hidden tracks drop out of new-track counts
     return {"ok": True}
 
 

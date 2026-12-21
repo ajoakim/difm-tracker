@@ -344,3 +344,34 @@ def test_timeline_window_is_built_in_utc_not_local_time(client, tmp_path, monkey
         monkeypatch.delenv("TZ", raising=False)
         if hasattr(_time, "tzset"):
             _time.tzset()
+
+
+# --------------------------------------------------------------------------
+# Aggregate cache
+# --------------------------------------------------------------------------
+
+def test_channel_signal_is_cached_and_refreshes_after_a_star(client, tmp_path):
+    import time
+
+    path = str(tmp_path / "api.db")
+    _seed(path, n=4, channel="trance", prefix="Ca")
+
+    first = {c["key"]: c for c in client.get("/api/channels/signal").json()}
+    assert first["trance"]["starred"] == 0
+
+    # Written behind the API's back: a cached read must not see it yet.
+    with db.connect(path) as conn:
+        conn.execute("UPDATE tracks SET starred = 1")
+    again = {c["key"]: c for c in client.get("/api/channels/signal").json()}
+    assert again["trance"]["starred"] == 0
+
+    # Toggling a flag through the API marks the aggregate stale; the old value
+    # is still served instantly and the refresh lands in the background.
+    key = client.get("/api/tracks").json()["items"][0]["key"]
+    assert client.post(f"/api/tracks/{key}/starred", json={"value": True}).status_code == 200
+    for _ in range(100):
+        got = {c["key"]: c for c in client.get("/api/channels/signal").json()}
+        if got["trance"]["starred"] == 4:
+            break
+        time.sleep(0.02)
+    assert got["trance"]["starred"] == 4
