@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily re-check of weak / missing YouTube Music matches
+
+[Timer]
+OnCalendar=*-*-* 04:30:00
+# A sweep missed while the box was off runs at next boot instead of being lost.
+Persistent=true
+# Spread the start so it never lines up with the poller or a backup.
+RandomizedDelaySec=30min
+
+[Install]
+WantedBy=timers.target

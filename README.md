@@ -33,6 +33,35 @@ streams. There is no downloader here and there isn't meant to be.
   title, artist, duration and cover-art similarity, and exports the links with
   their confidence as CSV.
 
+## Re-checking weak matches
+
+`tracker.resolve` writes a YouTube Music match once and never looks again, but
+the catalogue moves: a track that was missing in August can be there by
+December. `tracker.rematch` is a one-shot sweep that gives `none`, `weak` and
+`likely` matches another go. It never changes a match you pinned, never
+replaces an answer with a lower-scoring one, and stops if YouTube Music is
+unreachable.
+
+```bash
+python -m tracker.rematch --dry-run --limit 20   # look, write nothing
+python -m tracker.rematch                         # one real sweep
+```
+
+To run it on a cadence, install the units in `deploy/` (daily at ~04:30):
+
+```bash
+sudo cp deploy/difm-rematch.service deploy/difm-rematch.timer /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now difm-rematch.timer
+systemctl list-timers difm-rematch.timer   # next run
+journalctl -u difm-rematch.service         # what the last sweep did
+```
+
+Each sweep re-checks the 1,000 oldest-checked tracks (starred first) that are at
+least 14 days past their last look; a re-check that finds nothing better just
+resets that clock, so successive sweeps work through the whole backlog.
+Tune with `DIFM_REMATCH_BATCH`, `DIFM_REMATCH_MIN_AGE_DAYS` and
+`DIFM_REMATCH_VERDICTS`.
+
 ## Run it
 
 ```bash

@@ -1,0 +1,20 @@
+[Unit]
+Description=difm-tracker re-check weak / missing YouTube Music matches
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+# One sweep, then exit; difm-rematch.timer starts it on a cadence.
+Type=oneshot
+User=arpa
+WorkingDirectory=/opt/difm-tracker
+EnvironmentFile=/opt/difm-tracker/.env
+Environment=DIFM_DB=/opt/difm-tracker/data/tracker.db
+Environment=DIFM_LOG_FORMAT=json
+# Tune with: DIFM_REMATCH_BATCH (tracks per sweep), DIFM_REMATCH_MIN_AGE_DAYS,
+# DIFM_REMATCH_VERDICTS (none,weak,likely), DIFM_RESOLVE_DELAY (seconds between lookups)
+ExecStart=/opt/difm-tracker/.venv/bin/python -m tracker.rematch --quiet
+TimeoutStartSec=3h
+Nice=10
+NoNewPrivileges=true
+PrivateTmp=true

@@ -289,8 +289,16 @@ def load(conn, track_key: str) -> dict | None:
     }
 
 
-def store(conn, track_key: str, result: dict, now: str, pinned: bool = False) -> None:
-    conn.execute(
+def store(conn, track_key: str, result: dict, now: str, pinned: bool = False,
+          only_if_unpinned: bool = False) -> bool:
+    """Upsert a match. Returns whether a row was written.
+
+    `only_if_unpinned` makes the overwrite conditional *in the same statement*
+    (no read-then-write window), so a background re-check can never replace a
+    match you pinned by hand — even if you pin it while the check is running.
+    """
+    guard = "WHERE matches.pinned = 0" if only_if_unpinned else ""
+    cur = conn.execute(
         """INSERT INTO matches (track_key, provider, video_id, title, artist,
                                 album, duration_s, confidence, verdict,
                                 candidates, pinned, matched_at)
@@ -300,10 +308,12 @@ def store(conn, track_key: str, result: dict, now: str, pinned: bool = False) ->
              artist = excluded.artist, album = excluded.album,
              duration_s = excluded.duration_s, confidence = excluded.confidence,
              verdict = excluded.verdict, candidates = excluded.candidates,
-             pinned = excluded.pinned, matched_at = excluded.matched_at""",
+             pinned = excluded.pinned, matched_at = excluded.matched_at
+           """ + guard,
         (track_key, result.get("video_id", ""), result.get("title", ""),
          result.get("artist", ""), result.get("album", ""),
          result.get("duration_s", 0), result.get("confidence", 0.0),
          result.get("verdict", ""), json.dumps(result.get("candidates", [])),
          int(pinned), now),
     )
+    return cur.rowcount > 0
