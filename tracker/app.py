@@ -40,7 +40,7 @@ async def _lifespan(_: FastAPI):
         cache.warm([
             (("channels", path), lambda: _channels_compute(path)),
             (("signal", path), lambda: _signal_compute(path)),
-            (("timeline", path, 30), lambda: _timeline_compute(path, 30)),
+            (("timeline", path), lambda: _timeline_raw(path)),
         ])
     yield
 
@@ -407,27 +407,53 @@ def _signal_compute(path: str):
     return out
 
 
+TIMELINE_MAX_DAYS = 730  # the `days` ceiling below
+
+
 @app.get("/api/timeline")
-def timeline(days: int = Query(30, ge=1, le=730)):
-    path = DB_PATH
-    return cache.get(("timeline", path, days),
-                     lambda: _timeline_compute(path, days))
-
-
-def _timeline_compute(path: str, days: int):
+def timeline(days: int = Query(30, ge=1, le=TIMELINE_MAX_DAYS)):
     """New tracks per day — the discovery decay curve.
 
-    Grouped on substr(first_seen, 1, 10) rather than SQLite's date(): the
-    column holds ISO strings with a "+00:00" offset, which date() parses
-    inconsistently. The first ten characters are the UTC date either way.
+    The expensive part is the per-day aggregate over the whole log, so that is
+    computed once for the widest window and cached; each request just slices
+    it into the `days` it asked for. Any range is therefore as fast as any
+    other, and one warm-up covers them all.
 
     Days with no discoveries are emitted as zeroes so the curve has no gaps.
     """
+    path = DB_PATH
+    raw = cache.get(("timeline", path), lambda: _timeline_raw(path))
     # first_seen is written in UTC, so the window must be built in UTC too.
     # date.today() is local: west of Greenwich it lags UTC for part of every
     # day, and the newest tracks fall off the end of the range.
     today = datetime.now(timezone.utc).date()
     start = today - timedelta(days=days - 1)
+
+    series = []
+    running = 0
+    for i in range(days):
+        day = (start + timedelta(days=i)).isoformat()
+        n = raw["new"].get(day, 0)
+        running += n
+        series.append({
+            "day": day,
+            "new_tracks": n,
+            "plays": raw["plays"].get(day, 0),
+            "cumulative": running,
+        })
+    return {"days": days, "start": start.isoformat(),
+            "end": today.isoformat(), "series": series}
+
+
+def _timeline_raw(path: str):
+    """Per-day new-track and play counts for the widest window.
+
+    Grouped on substr(first_seen, 1, 10) rather than SQLite's date(): the
+    column holds ISO strings with a "+00:00" offset, which date() parses
+    inconsistently. The first ten characters are the UTC date either way.
+    """
+    today = datetime.now(timezone.utc).date()
+    start = (today - timedelta(days=TIMELINE_MAX_DAYS - 1)).isoformat()
 
     with db.connect(path) as conn:
         rows = conn.execute(
@@ -435,33 +461,18 @@ def _timeline_compute(path: str, days: int):
                  FROM tracks
                 WHERE hidden = 0 AND substr(first_seen, 1, 10) >= ?
              GROUP BY day""",
-            (start.isoformat(),),
+            (start,),
         ).fetchall()
         plays = conn.execute(
             """SELECT day, SUM(n) AS n
                  FROM play_totals
                 WHERE day >= ?
              GROUP BY day""",
-            (start.isoformat(),),
+            (start,),
         ).fetchall()
 
-    new_by_day = {r["day"]: r["n"] for r in rows}
-    plays_by_day = {r["day"]: r["n"] for r in plays}
-
-    series = []
-    running = 0
-    for i in range(days):
-        day = (start + timedelta(days=i)).isoformat()
-        n = new_by_day.get(day, 0)
-        running += n
-        series.append({
-            "day": day,
-            "new_tracks": n,
-            "plays": plays_by_day.get(day, 0),
-            "cumulative": running,
-        })
-    return {"days": days, "start": start.isoformat(),
-            "end": today.isoformat(), "series": series}
+    return {"new": {r["day"]: r["n"] for r in rows},
+            "plays": {r["day"]: r["n"] for r in plays}}
 
 
 @app.get("/api/stats")

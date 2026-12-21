@@ -375,3 +375,18 @@ def test_channel_signal_is_cached_and_refreshes_after_a_star(client, tmp_path):
             break
         time.sleep(0.02)
     assert got["trance"]["starred"] == 4
+
+
+def test_timeline_ranges_share_one_cached_aggregate(client, tmp_path, monkeypatch):
+    path = str(tmp_path / "api.db")
+    _seed(path, n=5, channel="trance", prefix="Tl")
+    calls = []
+    real = app_module._timeline_raw
+    monkeypatch.setattr(app_module, "_timeline_raw",
+                        lambda p: calls.append(p) or real(p))
+
+    a = client.get("/api/timeline", params={"days": 45}).json()
+    b = client.get("/api/timeline", params={"days": 365}).json()
+    assert len(a["series"]) == 45 and len(b["series"]) == 365
+    assert a["series"][-1]["new_tracks"] == b["series"][-1]["new_tracks"] == 5
+    assert len(calls) == 1, "a different range must not recompute the aggregate"

@@ -92,15 +92,21 @@ def mark_stale(prefix: str | None = None) -> None:
 
 
 def warm(jobs: list[tuple[Hashable, Callable[[], Any]]]) -> None:
-    """Fill the cache in the background so the first visitor finds it hot."""
-    def run() -> None:
-        for key, fn in jobs:
-            try:
-                get(key, fn)
-            except Exception:
-                log.exception("cache warm failed", extra={"key": str(key)})
+    """Fill the cache in the background so the first visitor finds it hot.
 
-    threading.Thread(target=run, daemon=True, name="cache-warm").start()
+    One thread per job: each is a single-threaded SQLite scan, so running them
+    side by side shortens the cold window after a restart to the slowest job
+    instead of the sum of all of them.
+    """
+    def run(key: Hashable, fn: Callable[[], Any]) -> None:
+        try:
+            get(key, fn)
+        except Exception:
+            log.exception("cache warm failed", extra={"key": str(key)})
+
+    for key, fn in jobs:
+        threading.Thread(target=run, args=(key, fn), daemon=True,
+                         name="cache-warm").start()
 
 
 def clear() -> None:
