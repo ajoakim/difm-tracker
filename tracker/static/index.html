@@ -5,69 +5,79 @@
 <title>DI Log</title>
 
 <!--
-THESIS: A track's provenance is a barcode, and now the bars carry colour —
-each channel owns a fixed position AND a stable hue, so a row encodes where
-it came from twice over and 500 stacked rows form a readable field. Cover
-art sits beside it for recognition. Refuses the plain music-app list (art
-alone tells you nothing about provenance) and the analytics dashboard.
-OWN-WORLD: Near-black ground, monospace at data density, hairline bar
-fields. Colour enters from the data only: channel hues in the bars and the
-matrix, album art as the sole imagery. No invented brand palette.
-STORY: The listener skims, recognises a sleeve, reads the bar signature to
-see how widely a track is in rotation, marks it, and watches new arrivals
-land at the top without touching the page.
-FIRST VIEWPORT: Art tile, chromatic barcode, artist/title, marks. The Signal
-band above carries the decay curve and the channel matrix.
-FORM: Datamatics field, extended with channel hue and cover art at the
-user's direction. Seed key 0c56c54f.
+THESIS: The page is a tuner dial. Every channel is one bar on a scale ordered by
+hue, as the bands on a radio are ordered by frequency, and tall where you have
+logged many of its tracks. Tune to a channel by clicking its bar; the others
+dim. Each row carries the same scale, shrunk to twenty bars, lit where the
+track played — so "where was this heard" reads the same way at both sizes.
+OWN-WORLD: Cool slate and mist, one lamp. Amber is the only colour the design
+chooses and it means exactly one thing: lit — a starred row, the tuned channel,
+a live poller. Credits are set in a serif like a sleeve; everything you
+operate is a plain system sans. Channel hues and cover art are the data's.
+STORY: The listener lands on the dial, sees which parts of the spectrum are
+feeding them, tunes to one, skims sleeves and credits, stars what to keep and
+presses play, while new arrivals land at the top without touching the page.
+FIRST VIEWPORT: Wordmark and live readout, the filters, then the dial, then the
+first sleeves. The trends panel is one click away and starts closed.
+FORM: A faceplate rather than a dashboard: switches with lamps, one scale, no
+cards. Replaces the monochrome barcode field; the barcode survives as the
+row's small dial. Seed key 0c56c54f.
 FINISH: unreviewed and undocumented is unfinished; this build ends with the
 finish review, the verdict, and DESIGN.md
 -->
 
 <style>
 /* ==========================================================================
-   Colour comes from the data, never from a brand palette.
-
-   Every channel carries a stable hue from the database. Rendering them all
-   at one lightness and chroma in OKLCH — varying only H — lets 119 arbitrary
-   hues read as one family. Album art is the only imagery, and the only place
-   colour arrives that the design did not choose.
+   Colour comes from the data. Every channel carries a stable hue, rendered
+   at one lightness and chroma in OKLCH so 119 arbitrary hues read as one
+   family. The only colour the design chooses is the lamp: amber, used for
+   exactly the things that are lit — a starred row, the tuned channel, a
+   live poller. Album art is the only imagery.
    ========================================================================== */
+/* Self-hosted and subset to Latin: the credits' typeface cannot depend on
+   which fonts a machine happens to have, and the page may not use a CDN. */
+@font-face { font-family: "DI Serif"; font-weight: 400; font-display: swap;
+  src: url(/static/fonts/lora-regular.woff2) format("woff2"); }
+@font-face { font-family: "DI Serif"; font-weight: 700; font-display: swap;
+  src: url(/static/fonts/lora-bold.woff2) format("woff2"); }
+
 :root {
-  --ground: #07080A;
-  --panel:  #0D0F13;
-  --lift:   #151821;
-  --rule:   #232733;
-  --ink:    #F2F4F8;
-  --ink-dim:   #AAB0BE;
-  --ink-faint: #7C8493;
+  --ground: #0F151B;
+  --panel:  #151D25;
+  --lift:   #1D2832;
+  --rule:   #2B3946;
+  --ink:    #E9EFF3;
+  --ink-dim:   #A3B2BE;
+  --ink-faint: #8798A6;
 
-  --chan-l: 0.72;
-  --chan-c: 0.152;
+  --lamp:    #FFC83D;   /* fills and bars */
+  --lamp-ui: #FFC83D;   /* icons and text — darker on the light theme */
 
-  --mono: ui-monospace, "DejaVu Sans Mono", "Liberation Mono", Menlo,
-          Consolas, "Courier New", monospace;
+  --chan-l: 0.74;
+  --chan-c: 0.14;
 
-  --bar: 3px;
-  --gap: 2px;
+  --serif: "DI Serif", "Iowan Old Style", Georgia, "Noto Serif", "DejaVu Serif", serif;
+  --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
+          "Noto Sans", "DejaVu Sans", sans-serif;
+
   --slots: 20;
-  --art: 40px;
-  --gutter: calc(var(--slots) * (var(--bar) + var(--gap)) + 12px);
-
+  --art: 64px;
   --ease: cubic-bezier(0.22, 0.8, 0.28, 1);
 }
 
 @media (prefers-color-scheme: light) {
   :root {
-    --ground: #FBFBFC;
-    --panel:  #F1F2F5;
-    --lift:   #E5E7EC;
-    --rule:   #D3D7DF;
-    --ink:    #14161B;
-    --ink-dim:   #4A5160;
-    --ink-faint: #6A7280;
-    --chan-l: 0.56;
-    --chan-c: 0.165;
+    --ground: #E7EBEF;
+    --panel:  #F4F6F8;
+    --lift:   #DCE2E8;
+    --rule:   #C2CBD3;
+    --ink:    #0E1822;
+    --ink-dim:   #43525F;
+    --ink-faint: #526370;
+    --lamp:    #F2B100;
+    --lamp-ui: #7F5600;
+    --chan-l: 0.55;
+    --chan-c: 0.15;
   }
 }
 
@@ -78,18 +88,13 @@ body {
   margin: 0;
   background: var(--ground);
   color: var(--ink);
-  font-family: var(--mono);
-  font-size: 13px;
+  font-family: var(--sans);
+  font-size: 14px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
 
-.micro {
-  font-size: 10px;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  color: var(--ink-faint);
-}
+.micro { font-size: 13px; color: var(--ink-dim); }
 
 :focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 button { font: inherit; color: inherit; background: none; border: 0; }
@@ -101,129 +106,138 @@ button { font: inherit; color: inherit; background: none; border: 0; }
   background: var(--ground);
   border-bottom: 1px solid var(--rule);
 }
-.bar-row { display: flex; align-items: center; gap: 22px; padding: 12px 18px; flex-wrap: wrap; }
+.bar-row { display: flex; align-items: center; gap: 10px 28px;
+  padding: 14px 18px 10px; flex-wrap: wrap; }
 
 .wordmark {
-  margin: 0; font-size: 17px; font-weight: 700;
-  letter-spacing: 0.4em; text-transform: uppercase; white-space: nowrap;
+  margin: 0; display: flex; align-items: center; gap: 11px;
+  font: 800 22px/1 var(--sans); letter-spacing: -0.03em; white-space: nowrap;
 }
+/* A tuning knob with its needle lit — the page's whole idea in 22px. */
 .glyph {
-  display: inline-block; width: 24px; height: 14px;
-  background: var(--ink); vertical-align: -1px; margin-right: 11px;
-  -webkit-mask: repeating-linear-gradient(90deg, #000 0 2px, transparent 2px 3px,
-        #000 3px 4px, transparent 4px 7px, #000 7px 9px, transparent 9px 10px);
-          mask: repeating-linear-gradient(90deg, #000 0 2px, transparent 2px 3px,
-        #000 3px 4px, transparent 4px 7px, #000 7px 9px, transparent 9px 10px);
+  position: relative; flex: none; width: 22px; height: 22px;
+  border: 2px solid var(--ink); border-radius: 50%;
+}
+.glyph::after {
+  content: ""; position: absolute; left: 50%; bottom: 50%;
+  width: 2px; height: 8px; margin-left: -1px; background: var(--lamp);
+  transform-origin: bottom; transform: rotate(38deg);
 }
 
-.readout { display: flex; gap: 20px; flex-wrap: wrap; font-size: 10px;
-  letter-spacing: 0.14em; text-transform: uppercase; color: var(--ink-dim); }
-.readout .n { font-size: 13px; letter-spacing: 0.03em; color: var(--ink); font-weight: 700; }
+.readout { display: flex; gap: 4px 22px; flex-wrap: wrap; margin-left: auto;
+  font-size: 13px; color: var(--ink-dim); align-items: baseline; }
+.readout .n { font-size: 16px; color: var(--ink); font-weight: 650;
+  font-variant-numeric: tabular-nums; }
 
-.pip { display: inline-block; width: 7px; height: 7px; border-radius: 50%;
-  background: var(--ink-faint); margin-right: 7px; }
-.pip.live  { background: oklch(0.76 0.17 152); }
-.pip.stale { background: oklch(0.70 0.19 35); }
+.pip { display: inline-block; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--rule); margin-right: 8px; }
+.pip.live  { background: var(--lamp); box-shadow: 0 0 7px var(--lamp); }
+.pip.stale { background: oklch(0.68 0.19 28); }
 @media (prefers-reduced-motion: no-preference) {
   .pip.live { animation: breathe 3.2s var(--ease) infinite; }
 }
-@keyframes breathe { 0%,100% { opacity: 1 } 50% { opacity: 0.35 } }
+@keyframes breathe { 0%,100% { opacity: 1 } 50% { opacity: 0.4 } }
 
 /* ---------------------------------------------------------------- filters */
 
-.filters { display: flex; flex-wrap: wrap; border-top: 1px solid var(--rule); }
-.filters > * { border-right: 1px solid var(--rule); }
+.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  padding: 0 18px 12px; }
 
 input[type="search"], select {
-  font: inherit; font-size: 12px; color: var(--ink); background: var(--ground);
-  border: 0; border-right: 1px solid var(--rule); border-radius: 0;
-  padding: 9px 12px; min-width: 0; appearance: none;
+  font: inherit; font-size: 14px; color: var(--ink); background: var(--panel);
+  border: 1px solid var(--rule); border-radius: 6px;
+  padding: 8px 12px; min-width: 0; appearance: none;
 }
-input[type="search"] { flex: 1 1 200px; }
+input[type="search"] { flex: 1 1 240px; }
 input[type="search"]::placeholder { color: var(--ink-faint); }
 select {
-  padding-right: 26px; cursor: pointer;
-  /* The caret is a descending bar fragment — the page's own grammar. */
-  background-image: linear-gradient(var(--ink-faint), var(--ink-faint)),
-                    linear-gradient(var(--ink-faint), var(--ink-faint)),
-                    linear-gradient(var(--ink-faint), var(--ink-faint));
-  background-size: 2px 9px, 2px 6px, 2px 3px;
-  background-position: right 16px center, right 12px center, right 8px center;
+  padding-right: 32px; cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, var(--ink-faint) 50%),
+                    linear-gradient(135deg, var(--ink-faint) 50%, transparent 50%);
+  background-size: 5px 5px, 5px 5px;
+  background-position: calc(100% - 17px) 55%, calc(100% - 12px) 55%;
   background-repeat: no-repeat;
 }
 
+/* A switch with a lamp: the lamp is the state, so the chip needs no fill. */
 .chip {
-  font-size: 10px; letter-spacing: 0.15em; text-transform: uppercase;
-  color: var(--ink-dim); padding: 9px 13px; cursor: pointer; white-space: nowrap;
-  transition: background 140ms var(--ease), color 140ms var(--ease);
+  position: relative; font-size: 13px; color: var(--ink-dim);
+  padding: 7px 12px 7px 27px; cursor: pointer; white-space: nowrap;
+  background: var(--panel); border: 1px solid var(--rule); border-radius: 6px;
+  transition: border-color 140ms var(--ease), color 140ms var(--ease);
 }
-.chip:hover { background: var(--panel); color: var(--ink); }
-.chip[aria-pressed="true"] { background: var(--ink); color: var(--ground); }
+.chip::before {
+  content: ""; position: absolute; left: 11px; top: 50%;
+  width: 7px; height: 7px; margin-top: -3.5px; border-radius: 50%;
+  background: var(--rule);
+}
+.chip:hover { color: var(--ink); border-color: var(--ink-faint); }
+.chip[aria-pressed="true"] { color: var(--ink); background: var(--lift);
+  border-color: var(--ink-faint); }
+.chip[aria-pressed="true"]::before { background: var(--lamp);
+  box-shadow: 0 0 6px var(--lamp); }
 
-.spacer { flex: 1 1 auto; border-right: 1px solid var(--rule); }
-.links { display: flex; align-items: center; padding: 0 12px; gap: 14px; }
-.links a { color: var(--ink-faint); font-size: 10px; letter-spacing: 0.15em;
-  text-transform: uppercase; text-decoration: none; }
-.links a:hover { color: var(--ink); }
+.spacer { flex: 1 1 auto; }
+.links { display: flex; align-items: center; gap: 14px; }
+.links a { color: var(--ink-dim); font-size: 13px; text-decoration: underline;
+  text-decoration-color: var(--rule); text-underline-offset: 3px; }
+.links a:hover { color: var(--ink); text-decoration-color: currentColor; }
 
 /* ------------------------------------------------------------------ signal */
 
 .signal { display: grid; grid-template-columns: minmax(0,1.1fr) minmax(0,1fr);
-  border-bottom: 1px solid var(--rule); }
-.signal > section { padding: 16px 18px 18px; min-width: 0; }
+  border-bottom: 1px solid var(--rule); background: var(--panel); }
+.signal > section { padding: 18px 18px 20px; min-width: 0; }
 .signal > section + section { border-left: 1px solid var(--rule); }
 
 .sec-head { display: flex; justify-content: space-between; align-items: baseline;
   gap: 14px; margin-bottom: 14px; flex-wrap: wrap; }
+.sec-head .micro:first-child { font-size: 15px; font-weight: 650; color: var(--ink); }
 
-.verdict { font-size: 26px; letter-spacing: -0.02em; line-height: 1.05;
-  white-space: nowrap; color: var(--ink); }
-.verdict u { text-decoration: none; font-size: 11px; letter-spacing: 0.1em;
-  color: var(--ink-faint); }
-.verdict.none { font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase;
-  color: var(--ink-faint); }
+.verdict { font-size: 26px; font-weight: 650; letter-spacing: -0.02em;
+  line-height: 1.05; white-space: nowrap; color: var(--ink);
+  font-variant-numeric: tabular-nums; }
+.verdict u { text-decoration: none; font-size: 12px; font-weight: 400;
+  color: var(--ink-faint); margin-left: 2px; }
+.verdict.none { font-size: 13px; font-weight: 400; color: var(--ink-faint);
+  letter-spacing: 0; }
 
 .lattice { position: relative; height: 108px; }
 .days { position: absolute; inset: 0; display: flex; align-items: flex-end; gap: 1px; }
-.day { flex: 1 1 0; min-width: 1px; background: var(--ink-dim); min-height: 1px;
-  transform-origin: bottom; }
+.day { flex: 1 1 0; min-width: 1px; background: var(--ink-faint); min-height: 1px;
+  border-radius: 1px 1px 0 0; }
+.day:last-child { background: var(--lamp); }
 .day.void { background: var(--rule); height: 2px !important; min-height: 2px; }
 .day:hover { background: var(--ink); }
-@media (prefers-reduced-motion: no-preference) {
-  .days.in .day { animation: grow 520ms var(--ease) backwards; }
-}
-@keyframes grow { from { transform: scaleY(0) } to { transform: scaleY(1) } }
 
 .curve { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.curve path { fill: none; stroke: var(--ink); stroke-width: 1.25; }
-@media (prefers-reduced-motion: no-preference) {
-  .curve path.in { stroke-dasharray: 1400; stroke-dashoffset: 1400;
-    animation: draw 900ms var(--ease) 220ms forwards; }
-}
-@keyframes draw { to { stroke-dashoffset: 0 } }
+.curve path { fill: none; stroke: var(--ink); stroke-width: 1.5;
+  vector-effect: non-scaling-stroke; }
 
 .axis { display: flex; justify-content: space-between; margin-top: 7px;
   border-top: 1px solid var(--rule); padding-top: 6px; }
+.axis .micro { font-size: 12px; font-variant-numeric: tabular-nums; }
 
-.note { margin: 12px 0 0; font-size: 12px; line-height: 1.5; color: var(--ink-dim);
-  max-width: 64ch; }
+.note { margin: 12px 0 0; font-size: 13px; line-height: 1.55; color: var(--ink-dim);
+  max-width: 60ch; }
 
 .signal > section.updated { grid-column: 1 / -1; border-left: 0;
   border-top: 1px solid var(--rule); }
 .upd { display: grid; grid-template-columns: repeat(auto-fill, minmax(236px, 1fr));
   gap: 4px 22px; margin: 0; padding: 0; list-style: none; }
 .upd li { display: flex; justify-content: space-between; gap: 10px;
-  font-size: 12px; color: var(--ink-dim); font-variant-numeric: tabular-nums; }
+  font-size: 13px; color: var(--ink-dim); font-variant-numeric: tabular-nums; }
 .upd a { color: var(--ink); text-decoration: none; overflow: hidden;
   text-overflow: ellipsis; white-space: nowrap; }
 .upd a:hover, .upd a:focus-visible { text-decoration: underline; }
 
-.matrix { display: flex; flex-direction: column; gap: 6px; }
-.mrow { display: grid; grid-template-columns: 118px minmax(0,1fr) 48px;
+.matrix { display: flex; flex-direction: column; gap: 7px; }
+.mrow { display: grid; grid-template-columns: 124px minmax(0,1fr) 48px;
   align-items: center; gap: 10px; }
-.mname { font-size: 11px; color: var(--ink-dim); overflow: hidden;
+.mname { font-size: 13px; color: var(--ink-dim); overflow: hidden;
   text-overflow: ellipsis; white-space: nowrap; }
-.meter { position: relative; height: 9px; background: var(--panel); overflow: hidden; }
+.meter { position: relative; height: 10px; background: var(--ground);
+  border-radius: 2px; overflow: hidden; }
 /* Scaled, not resized: animating width thrashes layout on every frame. */
 .meter i, .meter b { position: absolute; inset: 0; transform-origin: left;
   transform: scaleX(var(--w, 0)); }
@@ -232,24 +246,52 @@ select {
 @media (prefers-reduced-motion: no-preference) {
   .meter i, .meter b { transition: transform 620ms var(--ease); }
 }
-.mrate { font-size: 11px; text-align: right; color: var(--ink); }
+.mrate { font-size: 13px; text-align: right; color: var(--ink);
+  font-variant-numeric: tabular-nums; }
 .mrate.thin { color: var(--ink-faint); }
 
-/* The legend decodes the gutter: same order, same hues, and each entry
-   filters to that channel. Without it the bars were an unlabelled cipher. */
-.legend {
-  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
-  padding: 9px 18px; border-bottom: 1px solid var(--rule);
+/* ---------------------------------------------------------------- the dial
+   One bar per channel, ordered by hue like the bands on a tuner, tall where
+   you have logged many tracks. Click a bar to tune to that channel; the rest
+   dim. Each row's small scale (.code) is this same dial, shrunk to the
+   twenty biggest channels, with the channels that played the track lit.
+   ========================================================================== */
+.legend { padding: 20px 18px 14px; border-bottom: 1px solid var(--rule); }
+.dial-scale {
+  display: flex; align-items: flex-end; justify-content: space-between;
+  gap: 2px; height: 72px; padding-top: 14px;
+  border-bottom: 1px solid var(--ink-faint);
 }
-.legend .micro { margin-right: 4px; }
 .lg {
-  display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
-  font-size: 10px; letter-spacing: 0.06em; color: var(--ink-dim);
-  padding: 3px 6px; border-radius: 2px;
+  position: relative; flex: 1 1 0; min-width: 4px; max-width: 12px;
+  height: calc(var(--k) * 100%); min-height: 8px; cursor: pointer; padding: 0;
+  background: oklch(var(--chan-l) var(--chan-c) var(--h));
+  border-radius: 2px 2px 0 0; transform-origin: bottom;
+  transition: opacity 160ms var(--ease);
 }
-.lg i { width: var(--bar); height: 11px; flex: none;
-  background: oklch(var(--chan-l) var(--chan-c) var(--h)); }
-.lg:hover { background: var(--panel); color: var(--ink); }
+/* A bar is 4-12px wide; the hit area is wider than the bar. */
+.lg::before { content: ""; position: absolute; inset: -4px -2px 0; }
+.legend.has-pick .lg:not([aria-pressed="true"]) { opacity: 0.28; }
+.legend.has-pick .lg:not([aria-pressed="true"]):hover { opacity: 0.8; }
+.lg[aria-pressed="true"] { background: var(--lamp); box-shadow: 0 0 10px var(--lamp); }
+@media (prefers-color-scheme: light) {
+  /* Amber is 1.6:1 against the pale ground, so the lit bar is also outlined. */
+  .lg[aria-pressed="true"] { outline: 2px solid var(--ink); outline-offset: 1px; box-shadow: none; }
+}
+.lg[aria-pressed="true"]::after {
+  content: ""; position: absolute; left: 50%; top: -11px; margin-left: -5px;
+  border: 5px solid transparent; border-top-color: var(--lamp);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .legend.in .lg { animation: rise 640ms var(--ease) backwards;
+    animation-delay: calc(var(--i) * 7ms); }
+}
+@keyframes rise { from { transform: scaleY(0) } to { transform: scaleY(1) } }
+
+.dial-read { display: flex; justify-content: space-between; gap: 18px;
+  flex-wrap: wrap; margin-top: 9px; font-size: 13px; color: var(--ink-dim);
+  min-height: 20px; }
+.dial-read b { color: var(--ink); font-weight: 650; }
 
 /* -------------------------------------------------------------------- list */
 
@@ -257,18 +299,17 @@ select {
 
 .row {
   display: grid;
-  grid-template-columns: var(--art) var(--gutter) minmax(0,1fr) auto;
-  grid-template-areas: "art code meat marks" "sub sub sub sub";
-  align-items: center; gap: 14px 14px;
-  padding: 6px 18px;
+  grid-template-columns: var(--art) minmax(0,1fr) auto;
+  grid-template-areas: "art meat marks" "art code marks" "sub sub sub";
+  column-gap: 16px; row-gap: 4px; align-items: center;
+  padding: 11px 18px;
   border-bottom: 1px solid var(--rule);
   transition: background 120ms var(--ease);
 }
-.row.starred { background: var(--lift); }
+.row.starred { background: var(--lift); box-shadow: inset 3px 0 0 var(--lamp); }
 .row:hover, .row.starred:hover { background: var(--panel); }
-.row.starred .title { color: var(--ink); }
 .row.dim .title, .row.dim .meta { color: var(--ink-faint); }
-.row.dim .art { opacity: 0.45; }
+.row.dim .art { opacity: 0.4; }
 
 /* A new arrival glows from its own channel hue, then settles. It never
    moves after landing — the row you were reading does not jump. */
@@ -285,34 +326,38 @@ select {
 /* Cover art. The fallback is not a placeholder icon — it is the track's own
    channel hues, so a missing sleeve still says where the track came from. */
 .art { grid-area: art; position: relative; width: var(--art); height: var(--art);
-  background: var(--panel); overflow: hidden; flex: none; }
+  background: var(--panel); overflow: hidden; flex: none; border-radius: 3px; }
 .art .fb { position: absolute; inset: 0; }
 .art img { position: absolute; inset: 0; width: 100%; height: 100%;
   object-fit: cover; opacity: 0; transition: opacity 320ms var(--ease); }
 .art img.ok { opacity: 1; }
 
-.code { grid-area: code; display: flex; gap: 2px; height: 22px; align-items: stretch; }
-.code span { width: var(--bar); background: var(--rule); }
-.code span.on { background: oklch(var(--chan-l) var(--chan-c) var(--h)); }
-.code span.rest { width: 2px; margin-left: 4px; align-self: center; height: 8px;
-  background: var(--rule); }
-.code span.rest.on { background: var(--ink-faint); }
+/* The row's own small dial: twenty fixed positions, lit where the track played. */
+.code { grid-area: code; display: flex; gap: 2px; height: 12px;
+  align-items: flex-end; }
+.code span { width: 3px; height: 4px; background: var(--rule); }
+.code span.on { height: 12px; background: oklch(var(--chan-l) var(--chan-c) var(--h)); }
+.code span.rest { width: 3px; margin-left: 5px; }
+.code span.rest.on { background: var(--ink-faint); height: 8px; }
 @media (prefers-reduced-motion: no-preference) {
   .row.fresh .code span.on { animation: lift 460ms var(--ease) backwards; }
 }
 @keyframes lift { from { transform: scaleY(0.2) } to { transform: scaleY(1) } }
 
-.meat { grid-area: meat; min-width: 0; }
-.title { font-size: 13px; white-space: nowrap; overflow: hidden;
-  text-overflow: ellipsis; color: var(--ink); }
-.title .who { font-weight: 700; }
-.title .sl { color: var(--ink-faint); padding: 0 8px; }
-.meta { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase;
-  color: var(--ink-faint); white-space: nowrap; overflow: hidden;
-  text-overflow: ellipsis; }
-.meta em { font-style: normal; padding: 0 6px; opacity: 0.55; }
-.meta .new { color: var(--ink); font-weight: 700; }
+.meat { grid-area: meat; min-width: 0; align-self: end; }
+.title { font-family: var(--serif); font-size: 16px; line-height: 1.3;
+  color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.title .who { display: block; font-size: 18px; font-weight: 700;
+  letter-spacing: -0.005em; overflow: hidden; text-overflow: ellipsis; }
+.title .sl { display: none; }
+.meta { display: flex; flex-wrap: wrap; gap: 1px 14px; margin-top: 3px;
+  font-size: 13px; color: var(--ink-faint); }
+.meta > span { white-space: nowrap; }
+.meta .new { color: var(--lamp-ui); font-weight: 700; }
 .meta .ch { color: var(--ink-dim); }
+.meta .ch::before { content: ""; display: inline-block; width: 8px; height: 8px;
+  margin-right: 6px; border-radius: 50%;
+  background: oklch(var(--chan-l) var(--chan-c) var(--h)); }
 
 /* The match hangs under its track as a submenu, indented to start where the
    title does so it reads as belonging to that row. Empty until there is
@@ -320,29 +365,21 @@ select {
 .sub { grid-area: sub; min-width: 0; }
 .sub:empty { display: none; }
 .sub:not(:empty) {
-  padding: 6px 0 2px calc(var(--art) + var(--gutter) + 28px);
-  border-top: 1px solid var(--rule);
-  margin-top: 4px;
+  padding: 0 0 0 calc(var(--art) + 16px);
 }
 
-.found {
-  font-size: 10px; letter-spacing: 0.08em;
-  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-}
-.found a { color: var(--ink); text-decoration: none; border-bottom: 1px solid var(--rule); }
-.found a:hover { border-bottom-color: var(--ink); }
-.badge {
-  text-transform: uppercase; letter-spacing: 0.14em; padding: 1px 5px;
-  border: 1px solid var(--rule); color: var(--ink-faint);
-}
+.found { font-size: 13px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.found a { color: var(--ink); text-decoration: underline;
+  text-decoration-color: var(--rule); text-underline-offset: 3px; }
+.found a:hover { text-decoration-color: currentColor; }
+.badge { font-size: 12px; padding: 0 7px; border: 1px solid var(--rule);
+  border-radius: 10px; color: var(--ink-faint); }
 .badge.strong { color: oklch(0.78 0.16 152); border-color: oklch(0.5 0.09 152); }
 .badge.likely { color: oklch(0.82 0.15 85);  border-color: oklch(0.5 0.09 85); }
 .badge.weak, .badge.none, .badge.unavailable { color: oklch(0.75 0.15 35);
   border-color: oklch(0.5 0.10 35); }
 .badge.pinned { color: var(--ink); border-color: var(--ink-faint); }
-/* Native <details>, so the disclosure is keyboard-operable and announced
-   without a line of script. Ships closed: the summary carries the ring and
-   the number, so the quality of a match is readable without opening it. */
+
 /* Docked player. It outlives filtering, sorting and infinite scroll, so
    listening and scanning stop competing for the same surface.
 
@@ -352,61 +389,60 @@ select {
 .dock {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 60;
   display: flex; align-items: center; gap: 16px;
-  padding: 9px 16px;
-  background: var(--panel); border-top: 1px solid var(--rule);
-  box-shadow: 0 -8px 26px rgb(0 0 0 / 0.35);
+  padding: 10px 18px;
+  background: var(--panel); border-top: 1px solid var(--ink-faint);
+  box-shadow: 0 -8px 26px rgb(0 0 0 / 0.3);
 }
 .dock[hidden] { display: none; }
 
 .stage { flex: none; width: 108px; height: 61px; background: #000;
-  border-radius: 2px; overflow: hidden; }
+  border-radius: 3px; overflow: hidden; }
 .stage iframe { width: 108px; height: 61px; border: 0; display: block; }
 
 .np { min-width: 0; flex: 1 1 220px; }
-.np-title { font-size: 12px; color: var(--ink); white-space: nowrap;
-  overflow: hidden; text-overflow: ellipsis; }
+.np-title { font-family: var(--serif); font-size: 15px; color: var(--ink);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .np-title b { font-weight: 700; }
-.np-sub { font-size: 10px; letter-spacing: 0.11em; text-transform: uppercase;
-  color: var(--ink-faint); white-space: nowrap; overflow: hidden;
-  text-overflow: ellipsis; margin-top: 1px; }
+.np-sub { font-size: 13px; color: var(--ink-faint); white-space: nowrap;
+  overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
 
 .transport { display: flex; align-items: center; gap: 4px; flex: none; }
 .tbtn {
-  width: 30px; height: 30px; display: grid; place-items: center;
-  cursor: pointer; color: var(--ink-dim); border-radius: 2px;
+  width: 34px; height: 34px; display: grid; place-items: center;
+  cursor: pointer; color: var(--ink-dim); border-radius: 50%;
   transition: color 120ms var(--ease), background 120ms var(--ease);
 }
 .tbtn:hover { color: var(--ink); background: var(--lift); }
-.tbtn svg { width: 14px; height: 14px; }
+.tbtn svg { width: 15px; height: 15px; }
 .tbtn svg path { fill: currentColor; }
-.tbtn.play { width: 34px; height: 34px; color: var(--ink); }
-.tbtn.play svg { width: 17px; height: 17px; }
+.tbtn.play { width: 40px; height: 40px; color: var(--ground); background: var(--ink); }
+.tbtn.play:hover { background: var(--ink); color: var(--ground); }
+.tbtn.play svg { width: 18px; height: 18px; }
 .tbtn:disabled { opacity: 0.3; cursor: default; }
 .tbtn:disabled:hover { background: none; color: var(--ink-dim); }
 
 .seekwrap { display: flex; align-items: center; gap: 10px; flex: 2 1 180px;
   min-width: 120px; }
-.clock { font-size: 10px; color: var(--ink-faint); flex: none;
+.clock { font-size: 12px; color: var(--ink-faint); flex: none;
   font-variant-numeric: tabular-nums; }
 
-#t-seek { -webkit-appearance: none; appearance: none; width: 100%; height: 3px;
+#t-seek { -webkit-appearance: none; appearance: none; width: 100%; height: 4px;
   background: var(--rule); border-radius: 2px; cursor: pointer; }
-#t-seek::-webkit-slider-thumb { -webkit-appearance: none; width: 11px;
-  height: 11px; border-radius: 50%; background: var(--ink); }
-#t-seek::-moz-range-thumb { width: 11px; height: 11px; border: 0;
-  border-radius: 50%; background: var(--ink); }
+#t-seek::-webkit-slider-thumb { -webkit-appearance: none; width: 13px;
+  height: 13px; border-radius: 50%; background: var(--lamp); }
+#t-seek::-moz-range-thumb { width: 13px; height: 13px; border: 0;
+  border-radius: 50%; background: var(--lamp); }
 
 /* The queued row is marked in the list, so you can see where playback is. */
-.row.nowplaying { background: var(--lift); }
-.row.nowplaying .title { color: var(--ink); }
+.row.nowplaying { background: var(--lift); box-shadow: inset 3px 0 0 var(--ink); }
 
-body.playing { padding-bottom: 82px; }
+body.playing { padding-bottom: 92px; }
 
 @media (max-width: 700px) {
   .dock { flex-wrap: wrap; gap: 8px 12px; padding: 8px 12px; }
   .stage, .stage iframe { width: 72px; height: 41px; }
   .seekwrap { flex: 1 1 100%; order: 5; }
-  body.playing { padding-bottom: 122px; }
+  body.playing { padding-bottom: 130px; }
 }
 
 .menu { width: 100%; }
@@ -427,7 +463,7 @@ body.playing { padding-bottom: 82px; }
 
 /* The ring fills with the confidence and takes the verdict's colour, so
    percentage and judgement arrive in one mark. */
-.ring { width: 14px; height: 14px; flex: none; transform: rotate(-90deg); }
+.ring { width: 16px; height: 16px; flex: none; transform: rotate(-90deg); }
 .ring .trk { fill: none; stroke: var(--rule); stroke-width: 2; }
 .ring .arc { fill: none; stroke: var(--ink-faint); stroke-width: 2;
   stroke-linecap: butt; }
@@ -439,24 +475,22 @@ body.playing { padding-bottom: 82px; }
   .ring .arc { transition: stroke-dasharray 500ms var(--ease); }
 }
 
-.menu .pc { font-size: 11px; color: var(--ink); flex: none;
-  font-variant-numeric: tabular-nums; min-width: 30px; }
-.menu .vd { font-size: 9px; letter-spacing: 0.16em; text-transform: uppercase;
-  color: var(--ink-faint); flex: none; }
-.menu .nm { font-size: 11px; color: var(--ink-dim); min-width: 0;
+.menu .pc { font-size: 13px; color: var(--ink); flex: none;
+  font-variant-numeric: tabular-nums; min-width: 34px; }
+.menu .vd { font-size: 12px; color: var(--ink-faint); flex: none; }
+.menu .nm { font-size: 13px; color: var(--ink-dim); min-width: 0;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-.menu-body { padding: 5px 0 3px 23px; }
+.menu-body { padding: 5px 0 3px 25px; }
 
 /* One row of destinations: listen, then buy. Beatport and Bandcamp need no
    lookup, so they are live the moment the menu opens. */
-.sources { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.sources { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; }
 .sources a {
-  font-size: 10px; letter-spacing: 0.12em; text-transform: uppercase;
-  color: var(--ink); text-decoration: none;
-  border-bottom: 1px solid var(--rule); padding: 2px 0; white-space: nowrap;
+  font-size: 13px; color: var(--ink); text-decoration: underline;
+  text-decoration-color: var(--rule); text-underline-offset: 3px; white-space: nowrap;
 }
-.sources a:hover { border-bottom-color: var(--ink); }
+.sources a:hover { text-decoration-color: currentColor; }
 .sources a + a { color: var(--ink-dim); }
 .sources a + a:hover { color: var(--ink); }
 
@@ -466,13 +500,12 @@ body.playing { padding-bottom: 82px; }
 .alt {
   display: flex; align-items: baseline; gap: 10px; width: 100%;
   text-align: left; cursor: pointer; color: var(--ink-dim);
-  font-size: 11px; padding: 5px 8px; border-radius: 2px;
+  font-size: 13px; padding: 5px 8px; border-radius: 4px;
 }
 .alt:hover { color: var(--ink); background: var(--lift); }
 .alt.quiet { color: var(--ink-faint); cursor: default; }
 .alt.quiet:hover { background: none; color: var(--ink-faint); }
-.alt .pc { margin-left: auto; color: var(--ink-faint); font-size: 10px;
-  letter-spacing: 0.08em; flex: none; }
+.alt .pc { margin-left: auto; color: var(--ink-faint); font-size: 12px; flex: none; }
 .alt .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (prefers-reduced-motion: no-preference) {
   .menu[open] .alt, .menu[open] .menu-body > a {
@@ -484,9 +517,9 @@ body.playing { padding-bottom: 82px; }
    list without opening anything. */
 .mark.find { position: relative; }
 .mark.find[data-verdict]::after {
-  content: ""; position: absolute; right: 2px; bottom: 2px;
-  width: 5px; height: 5px; border-radius: 50%;
-  border: 1px solid var(--ground);
+  content: ""; position: absolute; right: 3px; bottom: 3px;
+  width: 7px; height: 7px; border-radius: 50%;
+  border: 1.5px solid var(--ground);
 }
 .mark.find[data-verdict="strong"]::after { background: oklch(0.78 0.16 152); }
 .mark.find[data-verdict="likely"]::after { background: oklch(0.82 0.15 85); }
@@ -502,17 +535,16 @@ body.playing { padding-bottom: 82px; }
   content: attr(data-tip);
   position: absolute; z-index: 50;
   top: calc(100% + 7px); right: 0;
-  padding: 6px 9px; max-width: 230px; width: max-content;
+  padding: 7px 10px; max-width: 240px; width: max-content;
   background: var(--ink); color: var(--ground);
-  font-size: 10px; letter-spacing: 0.08em; line-height: 1.4;
-  text-transform: none; text-align: left;
-  border-radius: 2px; pointer-events: none;
+  font-size: 13px; line-height: 1.4; text-align: left; font-weight: 400;
+  border-radius: 4px; pointer-events: none;
   opacity: 0; visibility: hidden;
   transform: translateY(-3px);
 }
 [data-tip]::before {
   content: ""; position: absolute; z-index: 51;
-  top: calc(100% + 2px); right: 8px;
+  top: calc(100% + 2px); right: 11px;
   border: 5px solid transparent; border-bottom-color: var(--ink);
   pointer-events: none; opacity: 0; visibility: hidden;
 }
@@ -530,50 +562,52 @@ body.playing { padding-bottom: 82px; }
 [data-tip].tip-left::after { right: auto; left: 0; }
 [data-tip].tip-left::before { right: auto; left: 8px; }
 
-.marks { grid-area: marks; display: flex; gap: 5px; }
-.mark { width: 24px; height: 24px; display: grid; place-items: center;
-  cursor: pointer; color: var(--ink-faint); border-radius: 2px;
+.marks { grid-area: marks; display: flex; gap: 3px; align-items: center; }
+.mark { width: 34px; height: 34px; display: grid; place-items: center;
+  cursor: pointer; color: var(--ink-faint); border-radius: 8px;
   transition: color 120ms var(--ease), background 120ms var(--ease); }
-.mark svg { width: 13px; height: 13px; }
-.mark svg path { fill: none; stroke: currentColor; stroke-width: 1.4; }
+.mark svg { width: 16px; height: 16px; }
+.mark svg path { fill: none; stroke: currentColor; stroke-width: 1.5; }
 .mark:hover { color: var(--ink); background: var(--lift); }
 .mark[aria-pressed="true"] { color: var(--ink); }
 .mark[aria-pressed="true"] svg path { fill: currentColor; }
-.mark[data-f="hidden"] svg path { fill: none !important; stroke-width: 1.8; }
-@media (hover: hover) {
-  .row:not(:hover) .mark[aria-pressed="false"] { color: var(--ink-faint); }
-}
+.mark[data-f="starred"][aria-pressed="true"] { color: var(--lamp-ui); }
+.mark[data-f="hidden"] svg path { fill: none !important; stroke-width: 1.9; }
+/* Play is the one verb the page exists for, so it is the one filled control. */
+.mark.playbtn { width: 34px; height: 34px; border-radius: 50%;
+  background: var(--ink); color: var(--ground); margin-right: 6px; }
+.mark.playbtn:hover { background: var(--ink); color: var(--ground); opacity: 0.85; }
+.mark.playbtn svg path { fill: currentColor; stroke: none; }
 
 /* New-arrivals pill: shown when the reader is not at the top, so rows are
    never inserted under their eyes without consent. */
 .pill {
   position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%);
-  z-index: 40; padding: 9px 16px; cursor: pointer;
-  background: var(--ink); color: var(--ground);
-  font-size: 10px; letter-spacing: 0.16em; text-transform: uppercase;
-  border-radius: 2px; box-shadow: 0 6px 22px rgba(0,0,0,0.45);
+  z-index: 40; padding: 10px 18px; cursor: pointer;
+  background: var(--lamp); color: #1A1300; font-size: 14px; font-weight: 650;
+  border-radius: 20px; box-shadow: 0 6px 22px rgba(0,0,0,0.4);
 }
 @media (prefers-reduced-motion: no-preference) {
   .pill { animation: arrive 300ms var(--ease); }
 }
 
 .notice { padding: 70px 18px; text-align: center; color: var(--ink-dim); }
-.notice b { display: block; font-size: 16px; color: var(--ink); margin-bottom: 9px; }
-.notice p { margin: 0; font-size: 11px; letter-spacing: 0.09em; text-transform: uppercase; }
+.notice b { display: block; font-family: var(--serif); font-size: 20px;
+  color: var(--ink); margin-bottom: 9px; }
+.notice p { margin: 0 auto; max-width: 46ch; font-size: 14px; }
 
 .foot { padding: 22px 18px 70px; text-align: center; }
-.more { font-size: 10px; letter-spacing: 0.18em; text-transform: uppercase;
-  border: 1px solid var(--rule); color: var(--ink-dim); padding: 10px 22px;
-  cursor: pointer; }
+.more { font-size: 14px; border: 1px solid var(--rule); color: var(--ink-dim);
+  padding: 10px 24px; cursor: pointer; border-radius: 6px; }
 .more:hover { border-color: var(--ink-faint); color: var(--ink); }
 
 .sr { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-.sig-toggle { display: block; width: 100%; text-align: left; padding: 11px 12px;
+.sig-toggle { display: block; width: 100%; text-align: left; padding: 11px 18px;
   border-bottom: 1px solid var(--rule); cursor: pointer; }
-.sig-toggle::after { content: " +"; }
-.sig-toggle[aria-expanded="true"]::after { content: " \2212"; }
+.sig-toggle::after { content: "  +"; }
+.sig-toggle[aria-expanded="true"]::after { content: "  \2212"; }
 
 .signal { display: none; }
 .signal.open { display: grid; }
@@ -585,24 +619,29 @@ body.playing { padding-bottom: 82px; }
 }
 
 @media (max-width: 620px) {
-  :root { --art: 34px; }
-  /* No barcode gutter on a phone, so the submenu indents under the art only. */
-  .sub:not(:empty) { padding-left: calc(var(--art) + 10px); }
-  /* The bars cost 54px and, with the channel now named in the row text,
-     tell a phone reader nothing the words do not. Give the space to the
-     title, which was being truncated mid-word. */
-  .code { display: none; }
-  .row { grid-template-columns: var(--art) minmax(0,1fr) auto;
-    gap: 10px; padding: 6px 12px; }
-  /* One scrollable line, not six stacked rows above the first track. */
-  .legend { flex-wrap: nowrap; overflow-x: auto; padding: 8px 12px;
+  :root { --art: 56px; }
+  /* Sticky would pin a quarter of a phone screen; let it scroll away. */
+  .masthead { position: static; }
+  .bar-row { padding: 12px 12px 8px; }
+  .readout { margin-left: 0; }
+  .filters { padding: 0 12px 10px; }
+  input[type="search"] { flex-basis: 100%; }
+  select { flex: 1 1 42%; }
+  /* Marks drop under the text so the title keeps the width. */
+  .row { grid-template-columns: var(--art) minmax(0,1fr);
+    grid-template-areas: "art meat" "art code" "marks marks" "sub sub";
+    column-gap: 12px; padding: 10px 12px; }
+  .marks { margin-top: 2px; }
+  .sub:not(:empty) { padding-left: 0; }
+  /* The dial scrolls sideways instead of squeezing a hundred bars. */
+  .legend { padding: 16px 12px 12px; }
+  .dial-scale { justify-content: flex-start; overflow-x: auto;
     scrollbar-width: none; }
-  .legend::-webkit-scrollbar { display: none; }
-  .lg { flex: none; }
-  .bar-row { padding: 11px 12px; gap: 12px; }
+  .dial-scale::-webkit-scrollbar { display: none; }
+  .lg { flex: none; width: 9px; max-width: none; }
   .signal > section { padding: 14px 12px 16px; }
-  .verdict { font-size: 21px; }
-  .mrow { grid-template-columns: 88px minmax(0,1fr) 40px; }
+  .verdict { font-size: 22px; }
+  .mrow { grid-template-columns: 92px minmax(0,1fr) 42px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -612,35 +651,37 @@ body.playing { padding-bottom: 82px; }
 
 <header class="masthead">
   <div class="bar-row">
-    <h1 class="wordmark"><i class="glyph"></i>DI LOG</h1>
+    <h1 class="wordmark"><i class="glyph"></i>DI Log</h1>
     <div class="readout" id="readout"></div>
   </div>
   <div class="filters">
     <input type="search" id="q" placeholder="artist / title / mix / label"
            aria-label="Filter by artist, title, mix or label">
-    <select id="channel" aria-label="Channel"><option value="">all channels</option></select>
+    <select id="channel" aria-label="Channel"><option value="">All channels</option></select>
     <select id="sort" aria-label="Sort">
-      <option value="first_seen">newest first</option>
-      <option value="last_seen">recently played</option>
-      <option value="plays">most played</option>
-      <option value="artist">artist a–z</option>
-      <option value="title">title a–z</option>
+      <option value="first_seen">Newest first</option>
+      <option value="last_seen">Recently played</option>
+      <option value="plays">Most played</option>
+      <option value="artist">Artist A to Z</option>
+      <option value="title">Title A to Z</option>
     </select>
-    <button class="chip" id="f-starred" aria-pressed="false">starred</button>
-    <button class="chip" id="f-unowned" aria-pressed="false">not owned</button>
-    <button class="chip" id="f-hidden" aria-pressed="false">hidden</button>
+    <button class="chip" id="f-starred" aria-pressed="false">Starred</button>
+    <button class="chip" id="f-unowned" aria-pressed="false">Not owned</button>
+    <button class="chip" id="f-hidden" aria-pressed="false">Hidden</button>
     <span class="spacer"></span>
     <span class="links"><a href="/api/export.csv">csv</a><a href="/api/export.m3u">m3u</a></span>
   </div>
 </header>
 
+<div class="legend" id="legend" hidden></div>
+
 <button class="sig-toggle micro" id="sig-toggle" aria-expanded="false"
-        aria-controls="signal">Signal</button>
+        aria-controls="signal">Trends</button>
 
 <div class="signal" id="signal">
   <section aria-label="Discovery rate">
     <div class="sec-head">
-      <span class="micro">Discovery rate</span>
+      <span class="micro">New tracks per day</span>
       <span class="verdict" id="verdict"></span>
     </div>
     <div class="lattice">
@@ -652,15 +693,15 @@ body.playing { padding-bottom: 82px; }
   </section>
   <section aria-label="Channel signal">
     <div class="sec-head">
-      <span class="micro">Channel signal</span>
-      <span class="micro">bar tracks · fill starred</span>
+      <span class="micro">Channels you keep</span>
+      <span class="micro">bar is tracks, fill is starred</span>
     </div>
     <div class="matrix" id="matrix"></div>
     <p class="note" id="signal-note"></p>
   </section>
   <section class="updated" aria-label="Updated matches">
     <div class="sec-head">
-      <span class="micro">Updated matches</span>
+      <span class="micro">Better matches found</span>
       <span class="micro" id="upd-count"></span>
     </div>
     <ul class="upd" id="upd"></ul>
@@ -668,7 +709,6 @@ body.playing { padding-bottom: 82px; }
   </section>
 </div>
 
-<div class="legend" id="legend" hidden></div>
 
 <main><ul class="list" id="list" aria-label="Track log"></ul>
 <div id="notice"></div>
@@ -808,6 +848,8 @@ async function loadReadout() {
 
 // -------- barcode
 
+const dialByKey = new Map();
+
 function buildSlots(channels) {
   const active = channels.filter(c => c.tracks > 0);
   for (const c of channels) hueOf.set(c.key, c.hue);
@@ -816,16 +858,51 @@ function buildSlots(channels) {
   slots = top;
   slotIndex = new Map(slots.map((c, i) => [c.key, i]));
   document.documentElement.style.setProperty("--slots", String(slots.length));
+
+  /* The dial shows every channel with a track, in hue order. Height is the
+     square root of its share, so a few huge channels do not flatten the rest. */
+  const bars = [...active].sort((a, b) => a.hue - b.hue || a.key.localeCompare(b.key));
+  const peak = Math.max(1, ...bars.map(c => c.tracks));
+  dialByKey.clear();
+  for (const c of bars) dialByKey.set(c.key, c);
+
   const lg = $("legend");
-  lg.hidden = !slots.length;
-  lg.innerHTML = `<span class="micro">Bars</span>` + slots.map(c =>
-    `<button class="lg" style="--h:${c.hue}" data-key="${esc(c.key)}"
-       data-tip="${esc(c.name)} — ${c.tracks} track${c.tracks === 1 ? "" : "s"}. Click to filter.">`
-    + `<i></i>${esc(c.name)}</button>`).join("");
-  lg.querySelectorAll(".lg").forEach(b => b.addEventListener("click", () => {
-    state.channel = state.channel === b.dataset.key ? "" : b.dataset.key;
-    $("channel").value = state.channel; reload();
-  }));
+  lg.hidden = !bars.length;
+  const first = !lg.dataset.built;
+  lg.dataset.built = "1";
+  lg.classList.toggle("in", first && !REDUCED);   // the wave plays once, not every refresh
+  lg.innerHTML =
+    `<div class="dial-scale" role="group"
+         aria-label="Channels, one bar each, tall where you have more tracks. The channel menu above does the same job from the keyboard.">`
+    + bars.map((c, i) =>
+      `<button class="lg" tabindex="-1" aria-pressed="false" data-key="${esc(c.key)}"
+         style="--h:${c.hue};--i:${i};--k:${(0.14 + 0.86 * Math.sqrt(c.tracks / peak)).toFixed(3)}"
+         aria-label="${esc(c.name)}: ${c.tracks} track${c.tracks === 1 ? "" : "s"}"></button>`).join("")
+    + `</div><div class="dial-read" id="dial-read" aria-live="polite"></div>`;
+  syncDial();
+}
+
+/* The line under the dial: what you are pointing at, or else what is tuned. */
+function dialRead(key) {
+  const c = key ? dialByKey.get(key) : state.channel ? dialByKey.get(state.channel) : null;
+  const el = $("dial-read");
+  if (!el) return;
+  if (c) {
+    el.innerHTML = `<span><b>${esc(c.name)}</b> has ${c.tracks.toLocaleString()} track${c.tracks === 1 ? "" : "s"}, `
+      + `${c.starred.toLocaleString()} starred.</span>`
+      + (!key || key === state.channel ? `<span>Click the lit bar to clear the filter.</span>` : "");
+  } else {
+    el.innerHTML = `<span>${dialByKey.size} channels have tracks.</span>`
+      + `<span>Click a bar to show only that channel.</span>`;
+  }
+}
+
+function syncDial() {
+  const lg = $("legend");
+  lg.classList.toggle("has-pick", !!state.channel);
+  lg.querySelectorAll(".lg").forEach(b =>
+    b.setAttribute("aria-pressed", String(b.dataset.key === state.channel)));
+  dialRead(null);
 }
 
 function barcode(chans) {
@@ -873,6 +950,7 @@ function rowHtml(t, fresh) {
   if (t.label) bits.push(esc(t.label));
   bits.push(t.plays === 1 ? "1 play" : t.plays + " plays");
   bits.push(ago(t.first_seen));
+  const metaHtml = bits.map(b => b.startsWith("<span") ? b : `<span>${b}</span>`).join("");
   const found = t.match && t.match.video_id ? { ...t.match, lazy: true } : null;
 
   const h = t.channels.length ? t.channels[0].hue : 0;
@@ -890,7 +968,7 @@ function rowHtml(t, fresh) {
          title="${esc(names)}">${barcode(t.channels)}</div>
     <div class="meat">
       <div class="title"><span class="who">${esc(t.artist)}</span><span class="sl">/</span>${esc(t.title)}</div>
-      <div class="meta">${bits.join("<em>·</em>")}</div>
+      <div class="meta">${metaHtml}</div>
     </div>
     <div class="sub">${found ? foundHtml(found, L) : ""}</div>
     <div class="marks">
@@ -964,7 +1042,7 @@ function empty() {
     : `<div class="notice"><b>Nothing logged yet.</b><p>Start the poller and tracks appear as DI plays them.</p></div>`;
 }
 
-function reload() { cursor = ""; exhausted = false; pending = []; renderPill(); writeUrl(); load(false); }
+function reload() { cursor = ""; exhausted = false; pending = []; renderPill(); writeUrl(); syncDial(); load(false); }
 
 // -------- arrivals
 
@@ -1344,9 +1422,9 @@ async function loadSignal() {
   buildSlots(chans);
 
   const sel = $("channel"), chosen = state.channel;
-  sel.innerHTML = `<option value="">all channels</option>` +
+  sel.innerHTML = `<option value="">All channels</option>` +
     [...chans].filter(c => c.tracks > 0).sort((a, b) => a.name.localeCompare(b.name))
-      .map(c => `<option value="${esc(c.key)}">${esc(c.name)} · ${c.tracks}</option>`).join("");
+      .map(c => `<option value="${esc(c.key)}">${esc(c.name)} (${c.tracks})</option>`).join("");
   sel.value = chosen;
 
   const MIN = 15;
@@ -1479,6 +1557,20 @@ function wire() {
     t = setTimeout(() => { state.q = e.target.value.trim(); reload(); }, 220);
   });
   $("channel").addEventListener("change", e => { state.channel = e.target.value; reload(); });
+
+  const dial = $("legend");
+  dial.addEventListener("click", e => {
+    const b = e.target.closest(".lg");
+    if (!b) return;
+    state.channel = state.channel === b.dataset.key ? "" : b.dataset.key;
+    $("channel").value = state.channel;
+    reload();
+  });
+  dial.addEventListener("pointerover", e => {
+    const b = e.target.closest(".lg");
+    if (b) dialRead(b.dataset.key);
+  });
+  dial.addEventListener("pointerleave", () => dialRead(null));
   $("sort").addEventListener("change", e => {
     state.sort = e.target.value;
     state.direction = (state.sort === "artist" || state.sort === "title") ? "asc" : "desc";
@@ -1500,9 +1592,7 @@ function wire() {
   });
 
   const sig = $("signal"), sigBtn = $("sig-toggle");
-  const wide = matchMedia("(min-width: 901px)").matches;
-  sig.classList.toggle("open", wide);
-  sigBtn.setAttribute("aria-expanded", String(wide));
+  sigBtn.setAttribute("aria-expanded", "false");   // the dial is the first view; trends are one click away
   sigBtn.addEventListener("click", () => {
     const open = sig.classList.toggle("open");
     sigBtn.setAttribute("aria-expanded", String(open));

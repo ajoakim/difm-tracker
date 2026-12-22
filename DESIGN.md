@@ -6,99 +6,112 @@ outranks scanning, state, or a familiar affordance.
 
 ## The one idea
 
-**A track's provenance is a barcode.** Every channel owns a fixed slot in the
-row's left gutter and a stable hue, so a row encodes where it came from twice
-— by position and by colour. Hundreds of rows stack their gutters into a
-field, and the shape of that field is the answer to "where do my discoveries
-come from?"
+**The page is a tuner dial.** Every channel is one bar on a scale ordered by
+hue, as the bands on a radio are ordered by frequency, and a bar is tall where
+you have logged many of that channel's tracks. Clicking a bar tunes to that
+channel: its bar lights, the rest dim, the list filters. The dial is the first
+thing on the page and the only place the design spends boldness.
 
-Two things keep it honest:
+Each row carries the same scale shrunk to the twenty biggest channels (`.code`),
+lit where the track played. "Where was this heard" therefore reads the same way
+at both sizes. The channel name is also in the row text, because a bar is
+undecodable by touch or screen reader.
 
-- A **legend** above the list carries the same slot order and the same hues,
-  and each entry filters to its channel. Without it the gutter is a cipher.
-- The **channel name is also in the row text**. Bars are undecodable on
-  touch, a channel outside the coded slots has no bar at all, and early on
-  every track has exactly one channel. Text is the provenance until the
-  field fills in.
-
-Below 620px the barcode is dropped entirely. It cost 54px and told a phone
-reader nothing the words did not.
+The dial is a pointer affordance, not the only path: the channel menu does the
+same job from the keyboard, so the bars are `tabindex="-1"` rather than a hundred
+tab stops.
 
 ## Colour
 
-Colour comes from the data. There is **no brand palette.**
+Colour comes from the data, plus one lamp.
 
-Every channel carries a stable hue from `db.channel_hue()`. All of them
-render at one lightness and chroma in OKLCH, varying only H, so 119 arbitrary
-hues read as one family rather than a fruit salad:
-
-```css
-oklch(var(--chan-l) var(--chan-c) var(--h))
-```
+Every channel carries a stable hue from `db.channel_hue()`, rendered at one
+lightness and chroma in OKLCH so 119 arbitrary hues read as one family. The only
+colour the design chooses is the **lamp**, amber, and it means exactly one thing:
+*lit* — a starred row, the tuned channel, a live poller, the newest day.
 
 | token | dark | light |
 |---|---|---|
-| `--ground` | `#07080A` | `#FBFBFC` |
-| `--panel` | `#0D0F13` | `#F1F2F5` |
-| `--lift` | `#151821` | `#E5E7EC` |
-| `--rule` | `#232733` | `#D3D7DF` |
-| `--ink` | `#F2F4F8` | `#14161B` |
-| `--ink-dim` | `#AAB0BE` | `#4A5160` |
-| `--ink-faint` | `#7C8493` | `#6A7280` |
-| `--chan-l` / `--chan-c` | `0.72` / `0.152` | `0.56` / `0.165` |
+| `--ground` | `#0F151B` | `#E7EBEF` |
+| `--panel` | `#151D25` | `#F4F6F8` |
+| `--lift` | `#1D2832` | `#DCE2E8` |
+| `--rule` | `#2B3946` | `#C2CBD3` |
+| `--ink` | `#E9EFF3` | `#0E1822` |
+| `--ink-dim` | `#A3B2BE` | `#43525F` |
+| `--ink-faint` | `#8798A6` | `#526370` |
+| `--lamp` / `--lamp-ui` | `#FFC83D` / `#FFC83D` | `#F2B100` / `#7F5600` |
+| `--chan-l` / `--chan-c` | `0.74` / `0.14` | `0.55` / `0.15` |
 
-Album art is the only imagery, and the only colour the design did not choose.
-When a sleeve is missing the fallback is built from the track's own channel
-hues, so it still carries information instead of showing a grey box.
+`--lamp` is for fills and bars; `--lamp-ui` is for icons and text, because amber
+on a pale ground is 1.6:1, so icons and text use a darker amber, and the lit dial bar also carries an ink outline in the light theme. Album art is the only imagery.
+A missing sleeve falls back to the track's own channel hues.
 
-Both themes are real scenes — desk and phone, varying light — so neither is a
-fallback for the other.
+Both themes are real scenes — a desk at night and a window in the day.
 
 ## Type
 
-One monospace face at data density: `ui-monospace, "DejaVu Sans Mono",
-"Liberation Mono", Menlo, Consolas, "Courier New"`. A system stack is forced
-by the no-CDN constraint and suits an Operate surface; a tracklist is a
-monospaced artifact anyway.
+Two voices. **Credits** (artist, title, the player's now-playing line, empty
+states) are set in Lora, a serif, like the print on a sleeve. **Everything you
+operate** is the system sans. No monospace, no all-caps labels, no letter-spaced
+micro-type, and no middle-dot joins: the meta line is separate spans, spaced.
 
-Scale — 10 / 12 / 13 / 17 / 26. Hierarchy is carried by size and tracking,
-not by weight alone. `.micro` (10px, `0.2em`, uppercase) labels everything.
+Lora Regular and Bold are self-hosted in `tracker/static/fonts/`, subset to
+Latin with accents and served as woff2 (45 KB for both), under the SIL Open Font
+License (`LORA-OFL.txt`). This closes the old "lettering varies by machine" gap
+and still respects the no-CDN rule. The stack falls back to Georgia and then any
+serif if the files fail.
+
+Scale — 12 / 13 / 14 / 16 / 18 / 26. Credits are 18 (artist, bold) over 16
+(title); everything else is 13–14.
 
 ## Layout
 
-Row: `[art] [barcode] [artist / title + meta] [marks]`, 6px vertical padding,
-separated by a 1px `--rule`. No cards anywhere — a card grid is the lazy
-container and this is a list.
+Row: `[sleeve 64] [artist / title / meta / small dial] [play, find, star, own,
+hide]`, 11px vertical padding, one 1px `--rule` between rows. The match line
+hangs under the credits with no divider. No cards anywhere.
 
-The **Signal** band above the list holds the decay lattice and the channel
-matrix. It collapses at every width and is not a dashboard of tiles: two
-panels, one chart each, no KPI furniture.
+Order down the page: masthead (wordmark, live readout, filters), **the dial**,
+the Trends toggle, the list. Trends — new tracks per day, the channels you keep,
+and the better matches the daily re-check found — starts closed at every width,
+so the first viewport is dial and sleeves.
 
-## State without a second accent
+Below 620px the controls drop under the text, the dial scrolls sideways instead
+of squeezing a hundred bars, and the masthead stops being sticky: pinned, it was
+a quarter of the screen.
+
+## State, said with the lamp
 
 | state | expression |
 |---|---|
-| starred | row lifts to `--lift`, mark fills |
-| owned | mark fills (diamond) |
+| starred | amber edge on the row, row lifts to `--lift`, star fills amber |
+| tuned channel | its dial bar goes amber with a marker above; the rest drop to 28% |
+| owned | diamond fills |
 | hidden | text drops to `--ink-faint`, art dims — never `opacity` on the row |
 | new arrival | row washes with its own channel hue, then settles |
-| poller live | pulse breathes; stale is a hue shift, never colour alone |
+| playing | row lifts and takes an ink edge |
+| poller live | amber lamp breathes; stale is a red hue shift, never colour alone |
+| filter switches | the chip's lamp lights; the chip itself does not fill |
+
+Play is the only filled control on a row, because it is the one verb the page
+exists for.
 
 Icons are authored SVG, never Unicode. Verified in headless Chromium that
 `★ ◆ ✕` render as tofu boxes in a system-font build.
 
 ## Motion
 
-One idea, applied consistently: **things arrive, they do not appear.** The
-lattice grows from the baseline, the curve draws once, new rows land from
-above and their bars lift. `--ease: cubic-bezier(0.22, 0.8, 0.28, 1)`.
+One orchestrated moment: **the dial rises.** On first load its bars grow from
+the baseline left to right in about 0.7s, once — not again when the data
+refreshes. Arriving rows still land from above, because that answers an event
+(the poller found something) rather than decorating a load.
 
-Everything sits behind `prefers-reduced-motion`, and transforms are used
-rather than layout properties.
+Everything sits behind `prefers-reduced-motion`. The old decay-curve draw and
+lattice grow were removed: motion that fires on every page load for its own sake
+is the thing this page should not do.
 
 Arrivals are prepended only while the reader is at the top of the list.
-Otherwise they queue behind a pill, because the one thing motion must never
-do here is move the row someone is reading.
+Otherwise they queue behind a pill, because the one thing motion must never do
+here is move the row someone is reading.
 
 ## Honesty rules
 
@@ -121,9 +134,9 @@ the OKLCH→WCAG check rather than by eye.
 
 ## Known open
 
-- The barcode field cannot form until tracks recur across channels. On real
-  data at day one, 100% of tracks had exactly one channel. The design is
-  correct for the data it will have in weeks, thin for the data it has now.
-- The display voice rides a system mono fallback chain, so the page's
-  lettering varies by machine. A base64 woff2 would fix it without a build
-  step.
+- The dial colours by hue, so adjacent bars are similar by construction; two
+  neighbouring channels are told apart by position and the readout, not colour.
+- The mini dial in each row is thin until tracks recur across channels. On real
+  data at day one every track had exactly one channel.
+- Lora is subset under its reserved font name. Google Fonts does the same, but if
+  that ever matters, rename the family inside the files.
