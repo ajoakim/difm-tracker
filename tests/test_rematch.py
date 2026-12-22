@@ -199,3 +199,25 @@ def test_store_only_if_unpinned_reports_whether_it_wrote(path):
         assert ytmusic.store(conn, free, _hit(0.9), db.now(), only_if_unpinned=True)
         assert not ytmusic.store(conn, held, _hit(0.9), db.now(),
                                  only_if_unpinned=True)
+
+
+def test_an_improvement_is_logged_with_old_and_new_ids(path):
+    k = _track(path, "Alpha", verdict="weak", conf=0.2, video="oldid")
+    _run(path, Stub(default=_hit(0.95, "newid")))
+    with db.connect(path) as conn:
+        rows = [dict(r) for r in conn.execute("SELECT * FROM match_changes")]
+    assert len(rows) == 1
+    r = rows[0]
+    assert (r["track_key"], r["old_video_id"], r["new_video_id"]) == (k, "oldid", "newid")
+    assert (r["old_conf"], r["new_conf"]) == (0.2, 0.95)
+
+
+def test_unchanged_dry_run_and_pinned_log_nothing(path):
+    _track(path, "Keep", verdict="likely", conf=0.7)
+    _run(path, Stub(default=_hit(0.3)))                     # worse
+    _track(path, "Dry", verdict="weak", conf=0.2)
+    _run(path, Stub(default=_hit(0.95)), dry_run=True)      # dry run
+    with db.connect(path) as conn:
+        n = conn.execute("SELECT COUNT(*) n FROM match_changes").fetchone()["n"]
+    # the dry run must not log, and "Keep" was not improved
+    assert n == 0

@@ -92,6 +92,20 @@ CREATE TABLE IF NOT EXISTS matches (
     matched_at  TEXT NOT NULL
 );
 
+-- One row each time a background re-check replaced a track's match with a
+-- better one. matches only keeps the current answer, so without this there is
+-- no way to say what changed, or to show it.
+CREATE TABLE IF NOT EXISTS match_changes (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    track_key     TEXT NOT NULL REFERENCES tracks(track_key),
+    changed_at    TEXT NOT NULL,
+    old_video_id  TEXT NOT NULL DEFAULT '',
+    new_video_id  TEXT NOT NULL DEFAULT '',
+    old_conf      REAL NOT NULL DEFAULT 0,
+    new_conf      REAL NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_changes_at ON match_changes(changed_at);
+
 CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL

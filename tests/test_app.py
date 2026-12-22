@@ -390,3 +390,26 @@ def test_timeline_ranges_share_one_cached_aggregate(client, tmp_path, monkeypatc
     assert len(a["series"]) == 45 and len(b["series"]) == 365
     assert a["series"][-1]["new_tracks"] == b["series"][-1]["new_tracks"] == 5
     assert len(calls) == 1, "a different range must not recompute the aggregate"
+
+
+def test_updated_matches_lists_newest_first_with_ids(client, tmp_path):
+    path = str(tmp_path / "api.db")
+    _seed(path, n=2, channel="trance", prefix="Um")
+    with db.connect(path) as conn:
+        keys = [r["track_key"] for r in conn.execute(
+            "SELECT track_key FROM tracks ORDER BY track_key")]
+        for i, k in enumerate(keys):
+            conn.execute(
+                "INSERT INTO match_changes (track_key, changed_at, old_video_id,"
+                " new_video_id, old_conf, new_conf) VALUES (?,?,?,?,?,?)",
+                (k, f"2026-12-2{i}T00:00:00+00:00", f"old{i}", f"new{i}", 0.2, 0.9))
+    body = client.get("/api/matches/updated").json()
+    assert body["total"] == 2
+    assert [i["video_id"] for i in body["items"]] == ["new1", "new0"]
+    top = body["items"][0]
+    assert top["old_video_id"] == "old1" and top["conf"] == 0.9
+    assert top["url"].endswith("watch?v=new1")
+
+
+def test_updated_matches_is_empty_before_any_recheck(client):
+    assert client.get("/api/matches/updated").json() == {"total": 0, "items": []}

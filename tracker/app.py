@@ -340,6 +340,29 @@ def pin_match(key: str, body: Pin):
                 "candidates": others, "cached": False}
 
 
+@app.get("/api/matches/updated")
+def updated_matches(limit: int = Query(50, ge=1, le=500)):
+    """Tracks whose YouTube Music match a background re-check replaced.
+
+    Newest first. Cheap: one indexed read of the change log, no aggregation.
+    """
+    with db.connect(DB_PATH) as conn:
+        rows = conn.execute(
+            """SELECT c.id, c.track_key, c.changed_at, c.old_video_id,
+                      c.new_video_id, c.old_conf, c.new_conf
+                 FROM match_changes c
+                 JOIN tracks t ON t.track_key = c.track_key
+                ORDER BY c.id DESC LIMIT ?""", (limit,)).fetchall()
+        total = conn.execute("SELECT COUNT(*) AS n FROM match_changes"
+                             ).fetchone()["n"]
+    return {"total": total, "items": [{
+        "key": r["track_key"], "changed_at": r["changed_at"],
+        "old_video_id": r["old_video_id"], "video_id": r["new_video_id"],
+        "old_conf": round(r["old_conf"], 3), "conf": round(r["new_conf"], 3),
+        "url": ytmusic.WATCH + r["new_video_id"] if r["new_video_id"] else "",
+    } for r in rows]}
+
+
 @app.get("/api/channels")
 def channels():
     path = DB_PATH

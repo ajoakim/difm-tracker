@@ -208,6 +208,16 @@ select {
 .note { margin: 12px 0 0; font-size: 12px; line-height: 1.5; color: var(--ink-dim);
   max-width: 64ch; }
 
+.signal > section.updated { grid-column: 1 / -1; border-left: 0;
+  border-top: 1px solid var(--rule); }
+.upd { display: grid; grid-template-columns: repeat(auto-fill, minmax(236px, 1fr));
+  gap: 4px 22px; margin: 0; padding: 0; list-style: none; }
+.upd li { display: flex; justify-content: space-between; gap: 10px;
+  font-size: 12px; color: var(--ink-dim); font-variant-numeric: tabular-nums; }
+.upd a { color: var(--ink); text-decoration: none; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap; }
+.upd a:hover, .upd a:focus-visible { text-decoration: underline; }
+
 .matrix { display: flex; flex-direction: column; gap: 6px; }
 .mrow { display: grid; grid-template-columns: 118px minmax(0,1fr) 48px;
   align-items: center; gap: 10px; }
@@ -647,6 +657,14 @@ body.playing { padding-bottom: 82px; }
     </div>
     <div class="matrix" id="matrix"></div>
     <p class="note" id="signal-note"></p>
+  </section>
+  <section class="updated" aria-label="Updated matches">
+    <div class="sec-head">
+      <span class="micro">Updated matches</span>
+      <span class="micro" id="upd-count"></span>
+    </div>
+    <ul class="upd" id="upd"></ul>
+    <p class="note" id="upd-note"></p>
   </section>
 </div>
 
@@ -1360,6 +1378,21 @@ async function loadSignal() {
     : `Ranked by volume. No channel has reached ${MIN} tracks yet, so a star rate would not mean anything.`;
 }
 
+async function loadUpdated() {
+  const data = await fetch("/api/matches/updated?limit=60")
+    .then(r => r.json()).catch(() => null);
+  if (!data) { $("upd-note").textContent = "Update history is unavailable."; return; }
+  $("upd-count").textContent = data.total ? `${data.total} total` : "";
+  $("upd").innerHTML = data.items.map(i => `
+    <li><a href="${esc(i.url)}" target="_blank" rel="noopener noreferrer"
+           title="was ${esc(i.old_video_id || "no match")}">${esc(i.video_id)}</a>
+        <span>${Math.round(i.old_conf * 100)} → ${Math.round(i.conf * 100)}</span></li>`
+  ).join("");
+  $("upd-note").textContent = data.total
+    ? "New YouTube Music id, then match score before → after."
+    : "Nothing yet. The daily re-check lists the ids it replaces here.";
+}
+
 async function loadDecay() {
   const data = await fetch(`/api/timeline?days=${state.days}`).then(r => r.json()).catch(() => null);
   if (!data) return;
@@ -1513,6 +1546,7 @@ function wire() {
   await loadSignal();
   await load(false);
   loadDecay();
+  loadUpdated();
   loadReadout();
   setInterval(loadReadout, 20000);      // also the arrivals check
   setInterval(loadSignal, 300000);

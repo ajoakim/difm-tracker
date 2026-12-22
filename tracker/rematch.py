@@ -100,6 +100,7 @@ def run(path: str | None = None, limit: int = BATCH,
     res = resolver or ytmusic.Resolver()
     tally = {"improved": 0, "unchanged": 0, "unavailable": 0, "skipped": 0}
 
+    db.init(path)   # idempotent; makes sure match_changes exists on an old log
     with db.connect(path) as conn:
         todo = due(conn, limit, min_age_days, verdicts)
 
@@ -144,6 +145,17 @@ def run(path: str | None = None, limit: int = BATCH,
                                             db.now(), only_if_unpinned=True)
                     if not written:           # pinned while we were looking
                         outcome = "skipped"
+                    else:
+                        conn.execute(
+                            """INSERT INTO match_changes
+                                   (track_key, changed_at, old_video_id,
+                                    new_video_id, old_conf, new_conf)
+                               VALUES (?, ?, ?, ?, ?, ?)""",
+                            (track["track_key"], db.now(),
+                             track["old_video"] or "",
+                             out.get("video_id", ""),
+                             float(track["old_conf"] or 0.0),
+                             float(out.get("confidence") or 0.0)))
                 else:
                     # Not better: keep the old answer, but record that we
                     # looked, so the next sweep moves on to other tracks.
